@@ -621,6 +621,26 @@ local function update_margin()
     end
 end
 
+-- CMP.exe держит пропорции окна, когда его тянут за край (WM_SIZING). Для этого
+-- ему нужны пропорции картинки (с учётом выбранного соотношения сторон и поворота)
+-- и высота панели в пикселях окна.
+local last_geometry = ""
+local function publish_geometry()
+    local vo = mp.get_property_native("video-out-params")
+    local aspect = 0
+    if vo and (vo.dw or 0) > 0 and (vo.dh or 0) > 0 then
+        local w, h = vo.dw, vo.dh
+        if vo.rotate == 90 or vo.rotate == 270 then w, h = h, w end
+        aspect = w / h
+    end
+    local g = string.format("%.5f %d", aspect, bar_height())
+    if g ~= last_geometry then
+        last_geometry = g
+        mp.commandv("script-message", "cmp-geometry", string.format("%.5f", aspect),
+            tostring(bar_height()))
+    end
+end
+
 local function render()
     if st.resizing then return end
     local dim = mp.get_property_native("osd-dimensions")
@@ -639,6 +659,7 @@ local function render()
         st.bar_top = 1e9
     end
     update_dragging()
+    publish_geometry()
     -- res_x = 0: mpv сам считает ширину из высоты и пропорций окна. Пока окно
     -- меняет размер, панель в худшем случае чуть масштабируется, но не растягивается.
     overlay.res_x, overlay.res_y = 0, st.h
@@ -656,7 +677,7 @@ end)
 
 for _, p in ipairs({ "time-pos", "duration", "pause", "idle-active", "eof-reached", "volume", "mute",
     "fullscreen", "playlist-count", "playlist-pos", "speed", "display-hidpi-scale",
-    "demuxer-cache-time", "volume-max" }) do
+    "demuxer-cache-time", "volume-max", "video-out-params" }) do
     mp.observe_property(p, "native", mark)
 end
 -- Пока окно тянут за край, mpv успевает показать кадры нового размера со
