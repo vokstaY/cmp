@@ -17,6 +17,7 @@ local C = {
     bar     = "ECECEC", -- фон панели
     line    = "CDCDCD", -- линия над панелью
     text    = "2E2E2E",
+    time    = "000000", -- время слева и справа от полосы
     subtle  = "6A6A6A",
     track   = "C8C8C8", -- пустая часть полосы
     cache   = "A9A9A9", -- уже загруженная часть
@@ -255,12 +256,14 @@ local function add_el(id, x, y, w, h, extra)
     return e
 end
 
-local function button(id, icon, cx, cy, size, ...)
+-- hit — необязательная увеличенная зона клика {x, y, w, h}, iscale — масштаб значка.
+local function button(id, icon, cx, cy, size, hit, iscale, ...)
     local s = st.scale
-    local e = add_el(id, cx - size / 2, cy - size / 2, size, size)
+    local e = hit and add_el(id, hit[1], hit[2], hit[3], hit[4])
+        or add_el(id, cx - size / 2, cy - size / 2, size, size)
     local hovered = st.hover and in_rect(e, st.mx, st.my) and not st.dragging
-    if hovered then shape(C.hover, rrect_path(e.x, e.y, size, size, 6 * s)) end
-    ICONS[icon](cx, cy, s * 0.95, hovered and C.accent or C.text, ...)
+    if hovered then shape(C.hover, rrect_path(cx - size / 2, cy - size / 2, size, size, 6 * s)) end
+    ICONS[icon](cx, cy, s * 0.95 * (iscale or 1), hovered and C.accent or C.text, ...)
 end
 
 local function draw_idle()
@@ -288,10 +291,10 @@ local function draw_bar()
 
     -- Полоса перемотки
     local sy = y0 + 15 * s
-    local tw = 64 * s
+    local tw = 74 * s
     local x0, x1 = 12 * s + tw, w - 12 * s - tw
-    text(12 * s, sy, 4, 13 * s, C.subtle, idle and "--:--" or fmt_time(pos, long))
-    text(w - 12 * s, sy, 6, 13 * s, C.subtle, idle and "--:--" or fmt_time(duration, long))
+    text(12 * s, sy, 4, 15 * s, C.time, idle and "--:--" or fmt_time(pos, long))
+    text(w - 12 * s, sy, 6, 15 * s, C.time, idle and "--:--" or fmt_time(duration, long))
 
     local seek = add_el("seek", x0 - 6 * s, sy - 9 * s, (x1 - x0) + 12 * s, 18 * s, { x0 = x0, x1 = x1 })
     local seek_hover = st.hover and in_rect(seek, st.mx, st.my) or st.dragging == "seek"
@@ -347,15 +350,20 @@ local function draw_bar()
     end
 
     -- Справа: громкость и полный экран
-    local fx = w - 10 * s - bs / 2
+    -- Кнопка полного экрана крупнее остальных, а её зона клика доходит до правого
+    -- нижнего угла окна: можно просто увести курсор в угол и кликнуть.
+    local fbs = 44 * s
+    local fx = w - 8 * s - fbs / 2
     local fs = prop("fullscreen", false)
-    button("fs", fs and "windowed" or "fullscreen", fx, cy, bs)
+    local ftop = y0 + 24 * s
+    button("fs", fs and "windowed" or "fullscreen", fx, cy, fbs,
+        { fx - fbs / 2, ftop, w - (fx - fbs / 2), h - ftop }, 1.3)
 
     local vol = prop("volume", 100)
     local vmax = prop("volume-max", 100)
     local muted = prop("mute", false)
     local vw = 92 * s
-    local vx1 = fx - bs / 2 - 14 * s
+    local vx1 = fx - fbs / 2 - 14 * s
     local vx0 = vx1 - vw
     local ve = add_el("vol", vx0 - 6 * s, cy - 10 * s, vw + 12 * s, 20 * s, { x0 = vx0, x1 = vx1, max = vmax })
     local vh = 4 * s
@@ -369,7 +377,7 @@ local function draw_bar()
     if vhover then
         text(vx0 + vw / 2, cy - 15 * s, 5, 11 * s, C.subtle, math.floor(vol + 0.5) .. "%")
     end
-    button("mute", "volume", vx0 - 10 * s - bs / 2, cy, bs, vol, muted)
+    button("mute", "volume", vx0 - 10 * s - bs / 2, cy, bs, nil, nil, vol, muted)
 end
 
 local function should_show()
@@ -378,6 +386,16 @@ local function should_show()
     if st.hover and st.my >= st.h - bar_height() then return true end
     if prop("pause", false) then return true end
     return now() - st.last_move < HIDE_DELAY
+end
+
+-- Окно можно таскать мышью за видео, но не за панель: иначе ползунки громкости
+-- и перемотки «уезжают» вместе с окном.
+local function update_dragging()
+    local allow = not st.dragging and not (st.hover and over_bar(st.my))
+    if allow ~= st.drag_allowed then
+        st.drag_allowed = allow
+        mp.set_property_bool("window-dragging", allow)
+    end
 end
 
 local function update_margin()
@@ -410,6 +428,7 @@ local function render()
     else
         st.bar_top = 1e9
     end
+    update_dragging()
     overlay.res_x, overlay.res_y = st.w, st.h
     overlay.data = table.concat(out, "\n")
     overlay:update()
@@ -477,6 +496,7 @@ mp.observe_property("mouse-pos", "native", function(_, mp_)
     if moved then st.last_move = now() end
     if st.dragging == "seek" then seek_to(st.mx, false) end
     if st.dragging == "vol" then vol_to(st.mx) end
+    update_dragging()
     mark()
 end)
 
@@ -529,8 +549,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "cmp-click", function(t)
     end
 end, { complex = true })
 
--- Привязано в input.conf: MBTN_LEFT_DBL script-binding cmp_ui/dblclick
-mp.add_key_binding(nil, "dblclick", function()
+mp.add_key_binding("MBTN_LEFT_DBL", "dblclick", function()
     sync_mouse()
     if over_bar(st.my) or prop("idle-active", false) then return end
     if st.click_timer then st.click_timer:kill(); st.click_timer = nil end
@@ -547,7 +566,7 @@ local function set_speed(v)
     mp.osd_message("Скорость: " .. fmt_speed(v))
 end
 
-mp.add_key_binding(nil, "speed-up", function()
+mp.add_key_binding("]", "speed-up", function()
     local cur = prop("speed", 1)
     for _, v in ipairs(SPEEDS) do
         if v > cur + 1e-6 then return set_speed(v) end
@@ -555,7 +574,7 @@ mp.add_key_binding(nil, "speed-up", function()
     set_speed(SPEEDS[#SPEEDS])
 end, { repeatable = true })
 
-mp.add_key_binding(nil, "speed-down", function()
+mp.add_key_binding("[", "speed-down", function()
     local cur = prop("speed", 1)
     for i = #SPEEDS, 1, -1 do
         if SPEEDS[i] < cur - 1e-6 then return set_speed(SPEEDS[i]) end
@@ -563,7 +582,7 @@ mp.add_key_binding(nil, "speed-down", function()
     set_speed(SPEEDS[1])
 end, { repeatable = true })
 
-mp.add_key_binding(nil, "speed-reset", function() set_speed(1) end)
+mp.add_key_binding("BS", "speed-reset", function() set_speed(1) end)
 
 ---------------------------------------------------------------------------
 -- Меню по правому клику
@@ -690,7 +709,7 @@ local function open_menu()
     end
 end
 
-mp.add_key_binding(nil, "menu", open_menu)
+mp.add_key_binding("MENU", "menu", open_menu)
 
 mp.add_forced_key_binding("MBTN_RIGHT", "cmp-rclick", function(t)
     -- В Windows нативное меню открывают по отпусканию кнопки, как в Проводнике.
@@ -807,5 +826,51 @@ end
 
 mp.observe_property("playlist", "none", function() process_playlist() end)
 mp.register_event("file-loaded", attach_now)
+
+---------------------------------------------------------------------------
+-- Горячие клавиши
+---------------------------------------------------------------------------
+-- Заданы здесь, а не в input.conf, чтобы работали сразу и после обновлений.
+-- input.conf пользователя имеет приоритет: там можно переназначить что угодно.
+-- Буквенные клавиши продублированы для русской и украинской раскладки
+-- (mpv получает от Windows символ, а не физическую клавишу).
+
+local function cmd(c) return function() mp.command(c) end end
+
+local KEYS = {
+    { { "SPACE", "PLAYPAUSE" }, toggle_play },
+    { { "f", "а", "ENTER", "KP_ENTER" }, cmd("cycle fullscreen") },
+    { { "ESC" }, cmd("set fullscreen no") },
+    { { "RIGHT" }, cmd("seek 5"), true },
+    { { "LEFT" }, cmd("seek -5"), true },
+    { { "Shift+RIGHT" }, cmd("seek 1 exact"), true },
+    { { "Shift+LEFT" }, cmd("seek -1 exact"), true },
+    { { "Ctrl+RIGHT" }, cmd("seek 30"), true },
+    { { "Ctrl+LEFT" }, cmd("seek -30"), true },
+    { { ".", "ю" }, cmd("frame-step"), true },
+    { { ",", "б" }, cmd("frame-back-step"), true },
+    { { "UP", "WHEEL_UP" }, cmd("add volume 5"), true },
+    { { "DOWN", "WHEEL_DOWN" }, cmd("add volume -5"), true },
+    { { "m", "ь" }, cmd("cycle mute") },
+    { { "ъ", "ї" }, function() mp.command("script-binding cmp_ui/speed-up") end, true },
+    { { "х" }, function() mp.command("script-binding cmp_ui/speed-down") end, true },
+    { { "PGDWN", "n", "т" }, cmd("playlist-next") },
+    { { "PGUP", "p", "з" }, cmd("playlist-prev") },
+    { { "a", "ф" }, cmd("cycle audio") },
+    { { "s", "ы", "і" }, cmd("cycle sub") },
+    { { "S", "Ы", "І" }, cmd("screenshot") },
+    { { "i", "ш" }, cmd("script-binding stats/display-stats-toggle") },
+    { { "q", "й" }, cmd("quit-watch-later") },
+    { { "Ctrl+o", "Ctrl+щ" }, cmd("script-message cmp-open") },
+    { { "Ctrl+O", "Ctrl+Shift+o", "Ctrl+Щ", "Ctrl+Shift+щ" }, cmd("script-message cmp-add") },
+    { { "Ctrl+v", "Ctrl+м" }, cmd('loadfile "${clipboard/text}"') },
+    { { "Shift+F10" }, open_menu },
+}
+
+for i, k in ipairs(KEYS) do
+    for j, key in ipairs(k[1]) do
+        mp.add_key_binding(key, "key-" .. i .. "-" .. j, k[2], { repeatable = k[3] or false })
+    end
+end
 
 render()

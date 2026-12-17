@@ -7,7 +7,6 @@
 
 use crate::formats::{AUDIO_EXTS, VIDEO_EXTS};
 use std::ffi::c_void;
-use std::os::windows::process::CommandExt;
 use winreg::enums::HKEY_CURRENT_USER;
 use winreg::RegKey;
 
@@ -19,7 +18,16 @@ const PROGID_AUDIO: &str = "CMP.Audio";
 #[link(name = "shell32")]
 extern "system" {
     fn SHChangeNotify(event_id: i32, flags: u32, item1: *const c_void, item2: *const c_void);
+    fn ShellExecuteW(
+        hwnd: *mut c_void,
+        op: *const u16,
+        file: *const u16,
+        params: *const u16,
+        dir: *const u16,
+        show: i32,
+    ) -> *mut c_void;
 }
+const SW_SHOWNORMAL: i32 = 1;
 const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
 
 fn err(e: std::io::Error) -> String {
@@ -105,9 +113,21 @@ fn notify_shell() {
 /// Открывает «Параметры → Приложения по умолчанию» сразу на странице CMP
 /// (в Windows 10 параметр registeredAppUser игнорируется и откроется общий список).
 pub fn open_default_apps() {
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let _ = std::process::Command::new("explorer.exe")
-        .arg("ms-settings:defaultapps?registeredAppUser=CMP")
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn();
+    // ms-settings: — это URI, его открывает ShellExecute. explorer.exe с таким аргументом
+    // вместо настроек показывает папку.
+    let uri = wide("ms-settings:defaultapps?registeredAppUser=CMP");
+    let verb = wide("open");
+    let code = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), uri.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    if (code as isize) <= 32 {
+        let uri = wide("ms-settings:defaultapps");
+        unsafe {
+            ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), uri.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+        };
+    }
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
 }

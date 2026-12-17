@@ -73,6 +73,9 @@ fn run() -> Result<(), String> {
     mpv.set_option("idle", "yes")?; // не закрываться без файла
     mpv.set_option("force-window", "yes")?; // показывать окно сразу
     mpv.set_option("terminal", "no")?;
+    // scaletempo2 по умолчанию глушит звук ниже 0.25x и выше 4x. Расширяем диапазон,
+    // чтобы звук был на всех скоростях CMP (0.1x … 5x).
+    mpv.set_option("af", "scaletempo2=min-speed=0.05:max-speed=8")?;
     // Меню по ПКМ строит cmp_ui.lua, стандартное английское меню mpv не нужно.
     mpv.set_option("script-opts", "select-populate_menu_data=no")?;
     mpv.initialize()?;
