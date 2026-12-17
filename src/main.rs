@@ -78,6 +78,9 @@ fn run() -> Result<(), String> {
     mpv.set_option("af", "scaletempo2=min-speed=0.05:max-speed=8")?;
     // Меню по ПКМ строит cmp_ui.lua, стандартное английское меню mpv не нужно.
     mpv.set_option("script-opts", "select-populate_menu_data=no")?;
+    // Размер окна при смене файла не прыгает под размер видео: пропорции окна
+    // подгоняет CMP (window.rs), сохраняя ширину, которую выбрал пользователь.
+    let _ = mpv.set_option("auto-window-resize", "no");
     mpv.initialize()?;
     // Ставится после чтения mpv.conf, чтобы перекрыть значения из старых конфигов:
     // громкость до 200% и общая для всех файлов (не сохраняется в позиции просмотра).
@@ -143,6 +146,16 @@ fn system_dark_mode() -> bool {
 
 fn handle_message(mpv: &Mpv, msg: &[String]) {
     match msg.first().map(String::as_str) {
+        // Пропорции видео и высота панели от cmp_ui.lua: окно держит их при ресайзе.
+        Some("cmp-geometry") => {
+            #[cfg(windows)]
+            {
+                let aspect = msg.get(1).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let panel = msg.get(2).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+                let windowed = mpv.get_property("fullscreen").as_deref() != Some("yes");
+                window::set_geometry(aspect, panel, windowed);
+            }
+        }
         Some("cmp-open") => {
             if let Some(files) = pick(mpv, tr(mpv, "Видео и аудио", "Video and audio"), &all_media_exts(), tr(mpv, "Открыть файлы", "Open files")) {
                 load_files(mpv, files, false);

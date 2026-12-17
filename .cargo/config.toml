@@ -1,0 +1,7 @@
+# Visual C++ runtime вшивается в CMP.exe: плеер запускается на любом Windows 10/11
+# без установки «Microsoft Visual C++ Redistributable» (в том числе из Microsoft Store).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
