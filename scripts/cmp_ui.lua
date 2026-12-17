@@ -469,7 +469,8 @@ local function draw_bar()
     if many then
         button("next", "next", x + bs / 2, cy, bs); x = x + bs + 2 * s
     end
-    x = x + 8 * s
+    -- x — правый край значка последней кнопки (сам значок уже кнопки примерно на 9 pt с каждой стороны)
+    x = x - 2 * s - 9 * s
 
     -- Правая группа: полный экран (зона клика до угла окна), громкость, скорость.
     local fbs = 38 * s
@@ -522,15 +523,16 @@ local function draw_bar()
         right = vx0 - 6 * s
     end
     button("mute", "volume", right - bs / 2, cy, bs, nil, nil, vol, muted)
-    right = right - bs - 8 * s
+    right = right - bs + 9 * s -- right — левый край значка громкости
 
     if show_speed then
         local sw = 46 * s
+        right = right - 6 * s
         local e = add_el("speed", right - sw, cy - 11 * s, sw, 22 * s)
         local hov = st.hover and in_rect(e, st.mx, st.my)
         shape(hov and C.hover or C.pill, rrect_path(e.x, e.y, sw, 22 * s, 11 * s))
         text(e.x + sw / 2, cy, 5, 12.5 * s, hov and C.accent or C.text, fmt_speed(speed))
-        right = right - sw - 10 * s
+        right = right - sw
     end
 
     -- Время и полоса перемотки занимают всё, что осталось посередине.
@@ -547,13 +549,20 @@ local function draw_bar()
         end
         -- Подписи прижаты к полосе: слева — правым краем, справа — левым,
         -- поэтому зазор до полосы с обеих сторон одинаковый.
+        -- Каждая подпись стоит по центру своего «гнезда» с одинаковыми отступами:
+        -- кнопка | отступ | время | отступ | полоса | отступ | время | отступ | кнопка.
+        -- Центрирование делает раскладку симметричной, даже если ширина текста
+        -- оценена неточно.
         local gap = 12 * s
-        x0 = x + tlong + gap
-        x1 = right - tw_right - gap
-        text(x0 - gap, cy, 6, tsize, C.time, left_label)
-        local tre = add_el("tright", x1 + gap - 4 * s, y0, tw_right + 8 * s, H)
+        local lw = text_w(left_label, tsize)
+        local rw = text_w(right_label, tsize)
+        local slot = math.max(lw, rw)
+        x0 = x + gap + slot + gap
+        x1 = right - gap - slot - gap
+        text(x + gap + slot / 2, cy, 5, tsize, C.time, left_label)
+        local tre = add_el("tright", x1 + gap - 4 * s, y0, slot + 8 * s, H)
         local thov = st.hover and in_rect(tre, st.mx, st.my)
-        text(x1 + gap, cy, 4, tsize, thov and C.accent or C.time, right_label)
+        text(x1 + gap + slot / 2, cy, 5, tsize, thov and C.accent or C.time, right_label)
     end
     if x1 - x0 < 20 * s then return end
 
