@@ -247,7 +247,7 @@ local ICONS = {
 -- Настройки (сохраняются в cmp-settings.json рядом с mpv.conf)
 ---------------------------------------------------------------------------
 
-local settings = { lang = "ru", click_pause = true, remaining = false, theme = "system" }
+local settings = { lang = "ru", click_pause = true, remaining = false, theme = "system", volume = 80, mute = false }
 local settings_path = mp.command_native({ "expand-path", "~~/cmp-settings.json" })
 
 local function load_settings()
@@ -298,7 +298,7 @@ local T = {
         audio = "Аудиодорожка", subs = "Субтитры", device = "Аудиоустройство",
         aspect = "Соотношение сторон", speed = "Скорость", fullscreen = "Полный экран",
         settings = "Настройки", language = "Язык",
-        theme = "Тема", theme_system = "Как в системе", theme_light = "Светлая", theme_dark = "Тёмная", click_pause = "Пауза по клику мышью",
+        theme = "Тема", theme_system = "Как в системе", theme_light = "Светлая", theme_dark = "Тёмная", click_pause = "Пауза кликом мыши (ЛКМ)",
         make_default = "Сделать CMP плеером по умолчанию…",
         add_audio = "Добавить аудиодорожку из файла…", add_sub = "Добавить субтитры из файла…",
         subs_off = "Выключить", no_tracks = "Нет дорожек", no_devices = "Нет устройств",
@@ -308,6 +308,7 @@ local T = {
         speed_osd = "Скорость: ", dub_attached = "Озвучка подключена к видео",
         remaining_on = "Справа: оставшееся время", remaining_off = "Справа: длительность",
         unknown_lang = "неизвестный",
+        subs_off_osd = "Субтитры выключены", audio_off_osd = "Без звука", aspect_osd = "Соотношение сторон: ",
     },
     en = {
         drop = "Drop a video here",
@@ -316,7 +317,7 @@ local T = {
         audio = "Audio track", subs = "Subtitles", device = "Audio device",
         aspect = "Aspect ratio", speed = "Speed", fullscreen = "Fullscreen",
         settings = "Settings", language = "Language",
-        theme = "Theme", theme_system = "Use system setting", theme_light = "Light", theme_dark = "Dark", click_pause = "Pause on mouse click",
+        theme = "Theme", theme_system = "Use system setting", theme_light = "Light", theme_dark = "Dark", click_pause = "Pause on mouse click (LMB)",
         make_default = "Make CMP the default player…",
         add_audio = "Add audio track from file…", add_sub = "Add subtitles from file…",
         subs_off = "Off", no_tracks = "No tracks", no_devices = "No devices",
@@ -326,6 +327,7 @@ local T = {
         speed_osd = "Speed: ", dub_attached = "Audio track attached to the video",
         remaining_on = "Right: time remaining", remaining_off = "Right: duration",
         unknown_lang = "unknown",
+        subs_off_osd = "Subtitles off", audio_off_osd = "No audio", aspect_osd = "Aspect ratio: ",
     },
 }
 
@@ -477,7 +479,7 @@ local function draw_bar()
         { fx - fbs / 2, y0 + 2 * s, w - (fx - fbs / 2), H - 2 * s }, 1.15)
     local right = fx - fbs / 2 - 6 * s
 
-    local tsize = 14 * s
+    local tsize = 17 * s
     local tlong = text_w(long and "0:00:00" or "00:00", tsize)
     local tw_right = text_w(long and "-0:00:00" or "-00:00", tsize)
     -- Сколько места нужно полосе перемотки, чтобы ей было удобно пользоваться.
@@ -504,6 +506,11 @@ local function draw_bar()
         local vhover = st.hover and in_rect(ve, st.mx, st.my) or st.dragging == "vol"
         local kr = (vhover and 6 or 4.5) * s
         shape(C.line, circle_path(vx0 + vw * frac, cy, kr + 1 * s))
+        if vmax > 100 then
+            -- отметка 100%: правее неё звук усиливается и может хрипеть
+            local tx = vx0 + vw * 100 / vmax
+            shape(C.subtle, rect_path(tx - 0.5 * s, cy - 6 * s, 1 * s, 12 * s))
+        end
         shape(C.knob, circle_path(vx0 + vw * frac, cy, kr))
         if vhover then
             local label = math.floor(vol + 0.5) .. "%"
@@ -538,13 +545,15 @@ local function draw_bar()
         else
             right_label = fmt_time(duration, long)
         end
-        text(x, cy, 4, tsize, C.time, left_label)
-        x0 = x + tlong + 12 * s
-        local trx = right
-        local tre = add_el("tright", trx - tw_right - 4 * s, y0, tw_right + 8 * s, H)
+        -- Подписи прижаты к полосе: слева — правым краем, справа — левым,
+        -- поэтому зазор до полосы с обеих сторон одинаковый.
+        local gap = 12 * s
+        x0 = x + tlong + gap
+        x1 = right - tw_right - gap
+        text(x0 - gap, cy, 6, tsize, C.time, left_label)
+        local tre = add_el("tright", x1 + gap - 4 * s, y0, tw_right + 8 * s, H)
         local thov = st.hover and in_rect(tre, st.mx, st.my)
-        text(trx, cy, 6, tsize, thov and C.accent or C.time, right_label)
-        x1 = trx - tw_right - 12 * s
+        text(x1 + gap, cy, 4, tsize, thov and C.accent or C.time, right_label)
     end
     if x1 - x0 < 20 * s then return end
 
@@ -604,6 +613,7 @@ local function update_margin()
 end
 
 local function render()
+    if st.resizing then return end
     local dim = mp.get_property_native("osd-dimensions")
     if not dim or dim.w == 0 or dim.h == 0 then return end
     st.w, st.h = dim.w, dim.h
@@ -641,17 +651,52 @@ for _, p in ipairs({ "time-pos", "duration", "pause", "idle-active", "eof-reache
     mp.observe_property(p, "native", mark)
 end
 -- При изменении размера окна перерисовываем сразу, без ожидания таймера.
-mp.observe_property("osd-dimensions", "native", function() render() end)
+mp.observe_property("osd-dimensions", "native", function()
+    st.resizing = false
+    render()
+end)
+
+-- При входе/выходе из полного экрана панель на мгновение рисовалась в старом
+-- масштабе (огромной). Поэтому прячем её до того, как окно получит новый размер.
+local function hide_until_resize()
+    st.resizing = true
+    overlay.data = ""
+    overlay:update()
+    mp.add_timeout(0.4, function()
+        if st.resizing then st.resizing = false; render() end
+    end)
+end
+
+local function toggle_fullscreen(value)
+    hide_until_resize()
+    if value == nil then
+        mp.command("cycle fullscreen")
+    else
+        mp.set_property_bool("fullscreen", value)
+    end
+end
+
+local fs_seen = false
+mp.observe_property("fullscreen", "native", function()
+    -- первый вызов приходит сразу при подписке, это не смена режима
+    if fs_seen and not st.resizing then hide_until_resize() end
+    fs_seen = true
+end)
 
 ---------------------------------------------------------------------------
 -- Мышь
 ---------------------------------------------------------------------------
 
-local function seek_to(x, exact)
+-- Перемотка перетаскиванием, как в VLC: каждый сдвиг курсора — точная перемотка
+-- на этот кадр, видео продолжает идти; отпускание кнопки ничего не перезапускает.
+-- mpv сам отбрасывает устаревшие запросы, пока предыдущая перемотка не закончилась.
+local function seek_to(x)
     local e = el("seek")
     if not e or (prop("duration", 0) or 0) <= 0 then return end
     local pct = clamp((x - e.x0) / (e.x1 - e.x0), 0, 1) * 100
-    mp.commandv("seek", tostring(pct), exact and "absolute-percent+exact" or "absolute-percent+keyframes")
+    if st.last_seek_pct and math.abs(pct - st.last_seek_pct) < 1e-3 then return end
+    st.last_seek_pct = pct
+    mp.commandv("seek", tostring(pct), "absolute-percent+exact")
 end
 
 local function vol_to(x)
@@ -684,7 +729,7 @@ local ACTIONS = {
     play = toggle_play,
     prev = function() mp.command("playlist-prev") end,
     next = function() mp.command("playlist-next") end,
-    fs = function() mp.command("cycle fullscreen") end,
+    fs = function() toggle_fullscreen() end,
     mute = function() mp.command("cycle mute") end,
     speed = function() mp.set_property_number("speed", 1) end,
 }
@@ -694,7 +739,7 @@ mp.observe_property("mouse-pos", "native", function(_, m)
     local moved = m.x ~= st.mx or m.y ~= st.my
     st.mx, st.my, st.hover = m.x, m.y, m.hover
     if moved then st.last_move = now() end
-    if st.dragging == "seek" then seek_to(st.mx, false) end
+    if st.dragging == "seek" then seek_to(st.mx) end
     if st.dragging == "vol" then vol_to(st.mx) end
     update_dragging()
     mark()
@@ -713,7 +758,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "cmp-click", function(t)
         if over_bar(st.my) then
             local e = hit(st.mx, st.my)
             if e and e.id == "seek" then
-                st.dragging = "seek"; seek_to(st.mx, false)
+                st.dragging = "seek"; st.last_seek_pct = nil; seek_to(st.mx)
             elseif e and e.id == "vol" then
                 st.dragging = "vol"; vol_to(st.mx)
             else
@@ -725,7 +770,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "cmp-click", function(t)
         mark()
     elseif t.event == "up" then
         if st.dragging == "seek" then
-            seek_to(st.mx, true)
+            -- ничего: видео уже идёт с того места, где отпустили
         elseif st.pressed then
             local e = hit(st.mx, st.my)
             if e and e.id == st.pressed and ACTIONS[e.id] then ACTIONS[e.id]() end
@@ -754,7 +799,7 @@ mp.add_key_binding("MBTN_LEFT_DBL", "dblclick", function()
     if over_bar(st.my) or prop("idle-active", false) then return end
     if st.click_timer then st.click_timer:kill(); st.click_timer = nil end
     st.dbl_time = now()
-    mp.command("cycle fullscreen")
+    toggle_fullscreen()
 end)
 
 ---------------------------------------------------------------------------
@@ -1079,6 +1124,33 @@ mp.observe_property("playlist", "none", function() process_playlist() end)
 mp.register_event("file-loaded", attach_now)
 
 ---------------------------------------------------------------------------
+-- Громкость общая для всех видео (не запоминается для каждого файла отдельно)
+---------------------------------------------------------------------------
+
+mp.set_property_number("volume", clamp(settings.volume, 0, prop("volume-max", 200)))
+mp.set_property_bool("mute", settings.mute)
+local vol_save_timer
+local loading = false -- между start-file и file-loaded громкость может вернуть watch_later
+mp.register_event("start-file", function() loading = true end)
+local function remember_volume()
+    if loading then return end
+    local v, m = prop("volume", settings.volume), prop("mute", false)
+    if v == settings.volume and m == settings.mute then return end
+    settings.volume, settings.mute = v, m
+    -- сохраняем с задержкой, чтобы не писать файл на каждый шаг колёсика
+    if vol_save_timer then vol_save_timer:kill() end
+    vol_save_timer = mp.add_timeout(1, save_settings)
+end
+mp.observe_property("volume", "native", remember_volume)
+mp.observe_property("mute", "native", remember_volume)
+-- Если старый файл позиции (watch_later) вернул свою громкость, ставим общую обратно.
+mp.register_event("file-loaded", function()
+    mp.set_property_number("volume", settings.volume)
+    mp.set_property_bool("mute", settings.mute)
+    loading = false
+end)
+
+---------------------------------------------------------------------------
 -- Горячие клавиши
 ---------------------------------------------------------------------------
 -- Заданы здесь, а не в input.conf, чтобы работали сразу и после обновлений.
@@ -1088,16 +1160,66 @@ mp.register_event("file-loaded", attach_now)
 
 local function cmd(c) return function() mp.command(c) end end
 
+-- Перемотка стрелками с подсказкой «01:45 / 02:00».
+local function seek_by(sec, flags)
+    return function()
+        local dur = prop("duration", 0) or 0
+        local pos = prop("time-pos", 0) or 0
+        mp.commandv("no-osd", "seek", tostring(sec), flags or "relative")
+        if dur > 0 then
+            local target = clamp(pos + sec, 0, dur)
+            local long = dur >= 3600
+            mp.osd_message(fmt_time(target, long) .. " / " .. fmt_time(dur, long), 1.2)
+        end
+    end
+end
+
+-- Смена дорожки с короткой подписью: «Signs & Songs@EMBER (Английский)».
+local function cycle_track(kind)
+    return function()
+        local p = kind == "sub" and "sid" or "aid"
+        mp.command("no-osd cycle " .. p)
+        local id = prop(p, false)
+        local label
+        if not id or id == "no" then
+            label = kind == "sub" and L("subs_off_osd") or L("audio_off_osd")
+        else
+            for _, t in ipairs(prop("track-list", {})) do
+                if t.type == kind and t.id == id then
+                    local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$"))
+                    local title = (t.title and t.title ~= "") and t.title or file
+                    local lname = lang_name(t.lang)
+                    if title and lname then label = title .. " (" .. lname .. ")"
+                    else label = title or lname or (L("track") .. " " .. t.id) end
+                end
+            end
+        end
+        if label then mp.osd_message(label, 2) end
+    end
+end
+
+local function cycle_aspect()
+    local cur = tonumber(mp.get_property("video-aspect-override")) or -1
+    local idx = 1
+    for i, a in ipairs(ASPECTS) do
+        local v = aspect_value(a[2])
+        if (v < 0 and cur < 0) or (v > 0 and math.abs(v - cur) < 0.01) then idx = i end
+    end
+    local nxt = ASPECTS[idx % #ASPECTS + 1]
+    mp.set_property("video-aspect-override", nxt[2])
+    mp.osd_message(L("aspect_osd") .. (nxt[1] or L("auto")), 1.5)
+end
+
 local KEYS = {
     { { "SPACE", "PLAYPAUSE" }, toggle_play },
-    { { "f", "а", "ENTER", "KP_ENTER" }, cmd("cycle fullscreen") },
-    { { "ESC" }, cmd("set fullscreen no") },
-    { { "RIGHT" }, cmd("seek 5"), true },
-    { { "LEFT" }, cmd("seek -5"), true },
-    { { "Shift+RIGHT" }, cmd("seek 1 exact"), true },
-    { { "Shift+LEFT" }, cmd("seek -1 exact"), true },
-    { { "Ctrl+RIGHT" }, cmd("seek 30"), true },
-    { { "Ctrl+LEFT" }, cmd("seek -30"), true },
+    { { "f", "а", "ENTER", "KP_ENTER" }, function() toggle_fullscreen() end },
+    { { "ESC" }, function() if prop("fullscreen", false) then toggle_fullscreen(false) end end },
+    { { "RIGHT" }, seek_by(5), true },
+    { { "LEFT" }, seek_by(-5), true },
+    { { "Shift+RIGHT" }, seek_by(1, "relative+exact"), true },
+    { { "Shift+LEFT" }, seek_by(-1, "relative+exact"), true },
+    { { "Ctrl+RIGHT" }, seek_by(30), true },
+    { { "Ctrl+LEFT" }, seek_by(-30), true },
     { { ".", "ю" }, cmd("frame-step"), true },
     { { ",", "б" }, cmd("frame-back-step"), true },
     { { "UP", "WHEEL_UP" }, cmd("add volume 5"), true },
@@ -1107,8 +1229,9 @@ local KEYS = {
     { { "х" }, function() mp.command("script-binding cmp_ui/speed-down") end, true },
     { { "PGDWN", "n", "т" }, cmd("playlist-next") },
     { { "PGUP", "p", "з" }, cmd("playlist-prev") },
-    { { "a", "ф" }, cmd("cycle audio") },
-    { { "s", "ы", "і" }, cmd("cycle sub") },
+    { { "v", "м", "a", "ф" }, cycle_track("audio") },
+    { { "s", "ы", "і" }, cycle_track("sub") },
+    { { "c", "с" }, cycle_aspect },
     { { "S", "Ы", "І" }, cmd("screenshot") },
     { { "i", "ш" }, cmd("script-binding stats/display-stats-toggle") },
     { { "q", "й" }, cmd("quit-watch-later") },
