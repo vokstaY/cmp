@@ -659,10 +659,32 @@ for _, p in ipairs({ "time-pos", "duration", "pause", "idle-active", "eof-reache
     "demuxer-cache-time", "volume-max" }) do
     mp.observe_property(p, "native", mark)
 end
--- При изменении размера окна перерисовываем сразу, без ожидания таймера.
-mp.observe_property("osd-dimensions", "native", function()
-    st.resizing = false
-    render()
+-- Пока окно тянут за край, mpv успевает показать кадры нового размера со
+-- старой панелью (особенно заметно при масштабе Windows 125-150%), и панель
+-- дёргается. Поэтому во время изменения размера панель прячется и рисуется
+-- заново, когда размер не менялся RESIZE_SETTLE секунд.
+local RESIZE_SETTLE = 0.15
+local last_dim_w, last_dim_h = 0, 0
+local settle_timer = nil
+mp.observe_property("osd-dimensions", "native", function(_, dim)
+    local w, h = dim and dim.w or 0, dim and dim.h or 0
+    local changed = last_dim_w > 0 and (w ~= last_dim_w or h ~= last_dim_h)
+    last_dim_w, last_dim_h = w, h
+    if not changed then
+        if not settle_timer then st.resizing = false; render() end
+        return
+    end
+    if not st.resizing then
+        st.resizing = true
+        overlay.data = ""
+        overlay:update()
+    end
+    if settle_timer then settle_timer:kill() end
+    settle_timer = mp.add_timeout(RESIZE_SETTLE, function()
+        settle_timer = nil
+        st.resizing = false
+        render()
+    end)
 end)
 
 -- При входе/выходе из полного экрана панель на мгновение рисовалась в старом
@@ -672,7 +694,7 @@ local function hide_until_resize()
     overlay.data = ""
     overlay:update()
     mp.add_timeout(0.4, function()
-        if st.resizing then st.resizing = false; render() end
+        if st.resizing and not settle_timer then st.resizing = false; render() end
     end)
 end
 

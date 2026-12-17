@@ -1,6 +1,6 @@
 [package]
 name = "cmp"
-version = "0.6.1"
+version = "0.6.2"
 edition = "2021"
 description = "Casual Media Player — лёгкий видеоплеер для Windows на базе libmpv"
 license = "MIT"
