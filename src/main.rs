@@ -21,6 +21,22 @@ const DEFAULT_INPUT_CONF: &str = include_str!("../assets/input.conf");
 /// Интерфейс плеера. Перезаписывается при каждом запуске, чтобы всегда совпадать с версией exe.
 const UI_SCRIPT: &str = include_str!("../scripts/cmp_ui.lua");
 
+/// Подпапки рядом с видео, из которых mpv сам подключает озвучки и субтитры с тем же
+/// именем, что у видео (audio-file-auto / sub-auto = fuzzy).
+/// Каждая папка — один раз: в Windows регистр в путях не важен, и «RUS Sound» вместе
+/// с «Rus Sound» подключали один и тот же файл дважды.
+const AUDIO_DIRS: &[&str] = &[
+    "Sound", "Sounds", "Audio", "Audios", "Dub", "Voice",
+    "Rus Sound", "Rus Sounds", "Rus Audio", "Rus Dub",
+    "Ukr Sound", "Ukr Sounds", "Ukr Audio", "Ukr Dub",
+    "Eng Sound", "Eng Sounds", "Eng Audio",
+    "Sound/Rus", "Sound/Ukr", "Sound/Eng", "Sounds/Rus", "Sounds/Ukr", "Sounds/Eng",
+];
+const SUB_DIRS: &[&str] = &[
+    "Subs", "Subtitles", "Sub", "Rus Subs", "Rus Sub", "Ukr Subs", "Ukr Sub", "Eng Subs", "Eng Sub",
+    "Subs/Rus", "Subs/Ukr", "Subs/Eng",
+];
+
 fn main() {
     if let Err(e) = run() {
         eprintln!("{e}");
@@ -78,11 +94,22 @@ fn run() -> Result<(), String> {
     mpv.set_option("af", "scaletempo2=min-speed=0.05:max-speed=8")?;
     // Меню по ПКМ строит cmp_ui.lua, стандартное английское меню mpv не нужно.
     mpv.set_option("script-opts", "select-populate_menu_data=no")?;
+    // Размер окна при смене файла не прыгает под размер видео: пропорции окна
+    // подгоняет CMP (window.rs), сохраняя ширину, которую выбрал пользователь.
+    let _ = mpv.set_option("auto-window-resize", "no");
     mpv.initialize()?;
     // Ставится после чтения mpv.conf, чтобы перекрыть значения из старых конфигов:
     // громкость до 200% и общая для всех файлов (не сохраняется в позиции просмотра).
     let _ = mpv.command(&["set", "volume-max", "200"]);
-    let _ = mpv.command(&["set", "watch-later-options", "start,aid,sid,speed,sub-delay,audio-delay"]);
+    let _ = mpv.command(&["set", "watch-later-options", "start,speed,sub-delay,audio-delay"]);
+    // Список папок задаётся здесь, а не в mpv.conf: mpv.conf пишется один раз, и в старых
+    // установках там остались дубли вида «RUS Sound;Rus Sound».
+    for (opt, dirs) in [("audio-file-paths", AUDIO_DIRS), ("sub-file-paths", SUB_DIRS)] {
+        let _ = mpv.command(&["change-list", opt, "clr", ""]);
+        for dir in dirs {
+            let _ = mpv.command(&["change-list", opt, "append", dir]);
+        }
+    }
 
     load_files(&mpv, args, false);
 
@@ -143,6 +170,16 @@ fn system_dark_mode() -> bool {
 
 fn handle_message(mpv: &Mpv, msg: &[String]) {
     match msg.first().map(String::as_str) {
+        // Пропорции видео и высота панели от cmp_ui.lua: окно держит их при ресайзе.
+        Some("cmp-geometry") => {
+            #[cfg(windows)]
+            {
+                let aspect = msg.get(1).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+                let panel = msg.get(2).and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+                let windowed = mpv.get_property("fullscreen").as_deref() != Some("yes");
+                window::set_geometry(aspect, panel, windowed);
+            }
+        }
         Some("cmp-open") => {
             if let Some(files) = pick(mpv, tr(mpv, "Видео и аудио", "Video and audio"), &all_media_exts(), tr(mpv, "Открыть файлы", "Open files")) {
                 load_files(mpv, files, false);
@@ -157,7 +194,8 @@ fn handle_message(mpv: &Mpv, msg: &[String]) {
             if let Some(files) = pick(mpv, tr(mpv, "Аудио", "Audio"), AUDIO_EXTS, tr(mpv, "Добавить аудиодорожку", "Add audio track")) {
                 for (i, f) in files.iter().enumerate() {
                     let flag = if i == 0 { "select" } else { "auto" };
-                    report(mpv, mpv.command(&["audio-add", f, flag]));
+                    // через cmp_ui.lua: уже подключённый файл не добавляется второй раз
+                    report(mpv, mpv.command(&["script-message-to", "cmp_ui", "add-ext", "audio", f, flag]));
                 }
             }
         }
@@ -165,7 +203,7 @@ fn handle_message(mpv: &Mpv, msg: &[String]) {
             if let Some(files) = pick(mpv, tr(mpv, "Субтитры", "Subtitles"), SUB_EXTS, tr(mpv, "Добавить субтитры", "Add subtitles")) {
                 for (i, f) in files.iter().enumerate() {
                     let flag = if i == 0 { "select" } else { "auto" };
-                    report(mpv, mpv.command(&["sub-add", f, flag]));
+                    report(mpv, mpv.command(&["script-message-to", "cmp_ui", "add-ext", "sub", f, flag]));
                 }
             }
         }

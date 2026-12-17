@@ -2,3 +2,4 @@
 /dist
 *.dll
 portable_config/
+__pycache__/
