@@ -918,9 +918,29 @@ local function q(s)
     return '"' .. tostring(s):gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
 end
 
+-- Папка и имя внешнего файла дорожки. Озвучки разных студий часто лежат в папках
+-- «Rus Sound», «Ukr Sound» под одинаковыми именами, поэтому папку тоже показываем,
+-- если она не та же, что у видео.
+local function ext_parts(t)
+    local f = t["external-filename"]
+    if not f then return nil end
+    f = f:gsub("\\", "/")
+    local dir, name = f:match("^(.*)/([^/]+)$")
+    if not dir then return nil, f end
+    local video_dir = (mp.get_property("path") or ""):gsub("\\", "/"):match("^(.*)/[^/]+$")
+    if video_dir and dir:lower() == video_dir:lower() then return nil, name end
+    return dir:match("([^/]+)$"), name
+end
+
+local function ext_file_label(t)
+    local folder, name = ext_parts(t)
+    if not name then return nil end
+    return folder and (folder .. "\\" .. name) or name
+end
+
 local function track_title(t)
     local parts = {}
-    local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$") or "")
+    local file = ext_file_label(t)
     local lname = lang_name(t.lang)
     if lname then parts[#parts + 1] = lname end
     if t.title and t.title ~= "" and t.title ~= file then parts[#parts + 1] = t.title end
@@ -1256,6 +1276,16 @@ local function abs_path(p)
     return utils.join_path(mp.get_property("working-directory") or "", p)
 end
 
+-- Один и тот же файл mpv может отдать в разном виде (слэши, регистр, «\\/» после
+-- автоподгрузки из подпапки), поэтому файлы сравниваются по «папка/имя».
+local function file_id(p)
+    if not p then return nil end
+    local s = p:gsub("\\", "/"):gsub("/+", "/"):gsub("/%./", "/"):lower()
+    local dir, name = s:match("^(.*)/([^/]+)$")
+    if not dir then return s end
+    return (dir:match("([^/]+)$") or "") .. "/" .. name
+end
+
 local function media_key()
     local p = mp.get_property("path")
     if not p or p:match("^%a[%w+.-]+://") then return nil end -- потоки из сети не запоминаем
@@ -1286,8 +1316,8 @@ local function media_snapshot()
     for _, t in ipairs(prop("track-list", {})) do
         if count[t.type] then count[t.type] = count[t.type] + 1 end
         local f = t.external and abs_path(t["external-filename"])
-        if f and e[t.type] and not seen[norm(f)] then
-            seen[norm(f)] = true
+        if f and e[t.type] and not seen[file_id(f)] then
+            seen[file_id(f)] = true
             table.insert(e[t.type], f)
         end
     end
@@ -1309,9 +1339,20 @@ local media_pending = nil  -- снимок, который ещё не запи�
 local media_timer = nil
 local media_restoring = false
 
+-- Перед записью файл перечитывается: если открыто несколько окон CMP, каждое
+-- дописывает только своё видео и не затирает то, что сохранили другие.
+local function reload_media()
+    local f = io.open(media_path, "r")
+    if not f then return end
+    local data = utils.parse_json(f:read("*a") or "")
+    f:close()
+    if type(data) == "table" then media = data end
+end
+
 local function media_flush()
     if media_timer then media_timer:kill(); media_timer = nil end
     if media_pending then
+        reload_media()
         media[media_pending.key] = media_pending.entry
         media_pending = nil
         write_media()
@@ -1329,13 +1370,14 @@ end
 local function find_track(kind, sel)
     for _, t in ipairs(prop("track-list", {})) do
         if t.type == kind then
-            if sel.file and t.external and norm(abs_path(t["external-filename"])) == norm(sel.file) then return t.id end
+            if sel.file and t.external and file_id(t["external-filename"]) == file_id(sel.file) then return t.id end
             if sel.id and not sel.file and not t.external and t.id == sel.id then return t.id end
         end
     end
 end
 
 local function media_restore()
+    reload_media() -- другое окно CMP могло сохранить это видео уже после нашего запуска
     media_cur = media_key()
     local e = media_cur and media[media_cur]
     if type(e) ~= "table" then
@@ -1346,13 +1388,13 @@ local function media_restore()
     local have = {}
     for _, t in ipairs(prop("track-list", {})) do
         local f = t.external and abs_path(t["external-filename"])
-        if f then have[norm(f)] = true end
+        if f then have[file_id(f)] = true end
     end
     for kind, add in pairs({ audio = "audio-add", sub = "sub-add" }) do
         for _, f in ipairs(type(e[kind]) == "table" and e[kind] or {}) do
-            if type(f) == "string" and not have[norm(f)] and utils.file_info(f) then
+            if type(f) == "string" and not have[file_id(f)] and utils.file_info(f) then
                 mp.commandv(add, f, "auto")
-                have[norm(f)] = true
+                have[file_id(f)] = true
             end
         end
     end
@@ -1368,6 +1410,20 @@ local function media_restore()
     media_restoring = false
     media_changed()
 end
+
+-- «Добавить аудиодорожку/субтитры из файла…» (диалог в CMP.exe): если этот файл
+-- уже подключён (например, mpv сам подхватил его из папки «Rus Sound»), второй раз
+-- его не добавляем, а просто выбираем.
+mp.register_script_message("add-ext", function(kind, f, flag)
+    if kind ~= "audio" and kind ~= "sub" or not f then return end
+    local p = kind == "audio" and "aid" or "sid"
+    local id = find_track(kind, { file = f })
+    if id then
+        if flag == "select" then mp.set_property_number(p, id) end
+    else
+        mp.commandv(kind == "audio" and "audio-add" or "sub-add", f, flag or "auto")
+    end
+end)
 
 mp.register_event("start-file", function()
     media_flush()
@@ -1416,8 +1472,8 @@ local function cycle_track(kind)
         else
             for _, t in ipairs(prop("track-list", {})) do
                 if t.type == kind and t.id == id then
-                    local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$"))
-                    local title = (t.title and t.title ~= "") and t.title or file
+                    local folder, file = ext_parts(t)
+                    local title = (t.title and t.title ~= "") and t.title or folder or file
                     local lname = lang_name(t.lang)
                     if title and lname then label = title .. " (" .. lname .. ")"
                     else label = title or lname or (L("track") .. " " .. t.id) end
