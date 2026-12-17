@@ -918,9 +918,29 @@ local function q(s)
     return '"' .. tostring(s):gsub("\\", "\\\\"):gsub('"', '\\"') .. '"'
 end
 
+-- Папка и имя внешнего файла дорожки. Озвучки разных студий часто лежат в папках
+-- «Rus Sound», «Ukr Sound» под одинаковыми именами, поэтому папку тоже показываем,
+-- если она не та же, что у видео.
+local function ext_parts(t)
+    local f = t["external-filename"]
+    if not f then return nil end
+    f = f:gsub("\\", "/")
+    local dir, name = f:match("^(.*)/([^/]+)$")
+    if not dir then return nil, f end
+    local video_dir = (mp.get_property("path") or ""):gsub("\\", "/"):match("^(.*)/[^/]+$")
+    if video_dir and dir:lower() == video_dir:lower() then return nil, name end
+    return dir:match("([^/]+)$"), name
+end
+
+local function ext_file_label(t)
+    local folder, name = ext_parts(t)
+    if not name then return nil end
+    return folder and (folder .. "\\" .. name) or name
+end
+
 local function track_title(t)
     local parts = {}
-    local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$") or "")
+    local file = ext_file_label(t)
     local lname = lang_name(t.lang)
     if lname then parts[#parts + 1] = lname end
     if t.title and t.title ~= "" and t.title ~= file then parts[#parts + 1] = t.title end
@@ -1231,6 +1251,192 @@ mp.register_event("file-loaded", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Память дорожек: для каждого видео запоминаются подключённые из файлов озвучки
+-- и субтитры (только пути, сам видеофайл не меняется) и выбранные дорожки.
+-- При повторном открытии всё подключается и выбирается снова; файлы, которых
+-- уже нет на месте, молча пропускаются. Позицию запоминает mpv (watch_later).
+---------------------------------------------------------------------------
+
+local media_path = mp.command_native({ "expand-path", "~~/cmp-media.json" })
+local MEDIA_MAX = 1000 -- столько видео помним, самые давние забываются
+
+local media = {}
+do
+    local f = io.open(media_path, "r")
+    if f then
+        local data = utils.parse_json(f:read("*a") or "")
+        f:close()
+        if type(data) == "table" then media = data end
+    end
+end
+
+local function abs_path(p)
+    if not p or p == "" then return nil end
+    if p:match("^%a:[/\\]") or p:match("^[/\\]") or p:match("^%a[%w+.-]+://") then return p end
+    return utils.join_path(mp.get_property("working-directory") or "", p)
+end
+
+-- Один и тот же файл mpv может отдать в разном виде (слэши, регистр, «\\/» после
+-- автоподгрузки из подпапки), поэтому файлы сравниваются по «папка/имя».
+local function file_id(p)
+    if not p then return nil end
+    local s = p:gsub("\\", "/"):gsub("/+", "/"):gsub("/%./", "/"):lower()
+    local dir, name = s:match("^(.*)/([^/]+)$")
+    if not dir then return s end
+    return (dir:match("([^/]+)$") or "") .. "/" .. name
+end
+
+local function media_key()
+    local p = mp.get_property("path")
+    if not p or p:match("^%a[%w+.-]+://") then return nil end -- потоки из сети не запоминаем
+    return norm(abs_path(p))
+end
+
+local function write_media()
+    local keys = {}
+    for k, e in pairs(media) do
+        if type(e) == "table" then keys[#keys + 1] = k else media[k] = nil end
+    end
+    if #keys > MEDIA_MAX then
+        table.sort(keys, function(a, b) return (media[a].t or 0) > (media[b].t or 0) end)
+        for i = MEDIA_MAX + 1, #keys do media[keys[i]] = nil end
+    end
+    local json = utils.format_json(media)
+    local f = json and io.open(media_path, "w")
+    if not f then return end
+    f:write(json)
+    f:close()
+end
+
+-- Снимок дорожек текущего видео.
+local function media_snapshot()
+    local e = { t = os.time(), audio = {}, sub = {} }
+    local seen = {}
+    local count = { audio = 0, sub = 0 }
+    for _, t in ipairs(prop("track-list", {})) do
+        if count[t.type] then count[t.type] = count[t.type] + 1 end
+        local f = t.external and abs_path(t["external-filename"])
+        if f and e[t.type] and not seen[file_id(f)] then
+            seen[file_id(f)] = true
+            table.insert(e[t.type], f)
+        end
+    end
+    for _, kind in ipairs({ "audio", "sub" }) do
+        local t = mp.get_property_native("current-tracks/" .. kind)
+        local sel
+        if t then
+            sel = t.external and { file = abs_path(t["external-filename"]) } or { id = t.id }
+        elseif count[kind] > 0 then
+            sel = "no"
+        end
+        e[kind == "audio" and "aid" or "sid"] = sel
+    end
+    return e
+end
+
+local media_cur = nil      -- ключ текущего видео (nil, пока файл грузится)
+local media_pending = nil  -- снимок, который ещё не записан
+local media_timer = nil
+local media_restoring = false
+
+-- Перед записью файл перечитывается: если открыто несколько окон CMP, каждое
+-- дописывает только своё видео и не затирает то, что сохранили другие.
+local function reload_media()
+    local f = io.open(media_path, "r")
+    if not f then return end
+    local data = utils.parse_json(f:read("*a") or "")
+    f:close()
+    if type(data) == "table" then media = data end
+end
+
+local function media_flush()
+    if media_timer then media_timer:kill(); media_timer = nil end
+    if media_pending then
+        reload_media()
+        media[media_pending.key] = media_pending.entry
+        media_pending = nil
+        write_media()
+    end
+end
+
+local function media_changed()
+    if not media_cur or media_restoring then return end
+    -- снимок сразу (после закрытия файла дорожек уже не будет), запись с задержкой
+    media_pending = { key = media_cur, entry = media_snapshot() }
+    if media_timer then media_timer:kill() end
+    media_timer = mp.add_timeout(1, media_flush)
+end
+
+local function find_track(kind, sel)
+    for _, t in ipairs(prop("track-list", {})) do
+        if t.type == kind then
+            if sel.file and t.external and file_id(t["external-filename"]) == file_id(sel.file) then return t.id end
+            if sel.id and not sel.file and not t.external and t.id == sel.id then return t.id end
+        end
+    end
+end
+
+local function media_restore()
+    reload_media() -- другое окно CMP могло сохранить это видео уже после нашего запуска
+    media_cur = media_key()
+    local e = media_cur and media[media_cur]
+    if type(e) ~= "table" then
+        media_changed()
+        return
+    end
+    media_restoring = true
+    local have = {}
+    for _, t in ipairs(prop("track-list", {})) do
+        local f = t.external and abs_path(t["external-filename"])
+        if f then have[file_id(f)] = true end
+    end
+    for kind, add in pairs({ audio = "audio-add", sub = "sub-add" }) do
+        for _, f in ipairs(type(e[kind]) == "table" and e[kind] or {}) do
+            if type(f) == "string" and not have[file_id(f)] and utils.file_info(f) then
+                mp.commandv(add, f, "auto")
+                have[file_id(f)] = true
+            end
+        end
+    end
+    for kind, p in pairs({ audio = "aid", sub = "sid" }) do
+        local sel = e[p]
+        if sel == "no" then
+            mp.set_property(p, "no")
+        elseif type(sel) == "table" then
+            local id = find_track(kind, sel)
+            if id then mp.set_property_number(p, id) end
+        end
+    end
+    media_restoring = false
+    media_changed()
+end
+
+-- «Добавить аудиодорожку/субтитры из файла…» (диалог в CMP.exe): если этот файл
+-- уже подключён (например, mpv сам подхватил его из папки «Rus Sound»), второй раз
+-- его не добавляем, а просто выбираем.
+mp.register_script_message("add-ext", function(kind, f, flag)
+    if kind ~= "audio" and kind ~= "sub" or not f then return end
+    local p = kind == "audio" and "aid" or "sid"
+    local id = find_track(kind, { file = f })
+    if id then
+        if flag == "select" then mp.set_property_number(p, id) end
+    else
+        mp.commandv(kind == "audio" and "audio-add" or "sub-add", f, flag or "auto")
+    end
+end)
+
+mp.register_event("start-file", function()
+    media_flush()
+    media_cur = nil
+end)
+mp.register_event("file-loaded", media_restore)
+mp.register_event("end-file", media_flush)
+mp.register_event("shutdown", media_flush)
+mp.observe_property("track-list", "none", media_changed)
+mp.observe_property("current-tracks/audio", "none", media_changed)
+mp.observe_property("current-tracks/sub", "none", media_changed)
+
+---------------------------------------------------------------------------
 -- Горячие клавиши
 ---------------------------------------------------------------------------
 -- Заданы здесь, а не в input.conf, чтобы работали сразу и после обновлений.
@@ -1266,8 +1472,8 @@ local function cycle_track(kind)
         else
             for _, t in ipairs(prop("track-list", {})) do
                 if t.type == kind and t.id == id then
-                    local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$"))
-                    local title = (t.title and t.title ~= "") and t.title or file
+                    local folder, file = ext_parts(t)
+                    local title = (t.title and t.title ~= "") and t.title or folder or file
                     local lname = lang_name(t.lang)
                     if title and lname then label = title .. " (" .. lname .. ")"
                     else label = title or lname or (L("track") .. " " .. t.id) end
