@@ -3,7 +3,7 @@
 
 mod formats;
 mod mpv;
-#[cfg(windows)]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod window;
 #[cfg(windows)]
 mod register;
@@ -82,8 +82,18 @@ fn run() -> Result<(), String> {
 
     load_files(&mpv, args, false);
 
+    // libmpv ставит окну свою иконку (из libmpv-2.dll), поэтому, как только окно
+    // появится, заменяем её на иконку CMP из ресурсов exe.
+    let mut icon_hwnd: i64 = 0;
     loop {
-        match mpv.wait_event(-1.0) {
+        let wid = mpv.get_property("window-id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+        if wid != 0 && wid != icon_hwnd {
+            #[cfg(windows)]
+            window::set_icon(wid as isize);
+            icon_hwnd = wid;
+        }
+        let timeout = if icon_hwnd == 0 { 0.1 } else { 1.0 };
+        match mpv.wait_event(timeout) {
             Event::Shutdown => break,
             Event::ClientMessage(msg) => handle_message(&mpv, &msg),
             Event::Other => {}
@@ -95,17 +105,17 @@ fn run() -> Result<(), String> {
 fn handle_message(mpv: &Mpv, msg: &[String]) {
     match msg.first().map(String::as_str) {
         Some("cmp-open") => {
-            if let Some(files) = pick(mpv, "Видео и аудио", &all_media_exts(), "Открыть файлы") {
+            if let Some(files) = pick(mpv, tr(mpv, "Видео и аудио", "Video and audio"), &all_media_exts(), tr(mpv, "Открыть файлы", "Open files")) {
                 load_files(mpv, files, false);
             }
         }
         Some("cmp-add") => {
-            if let Some(files) = pick(mpv, "Видео и аудио", &all_media_exts(), "Добавить в плейлист") {
+            if let Some(files) = pick(mpv, tr(mpv, "Видео и аудио", "Video and audio"), &all_media_exts(), tr(mpv, "Добавить в плейлист", "Add to playlist")) {
                 load_files(mpv, files, true);
             }
         }
         Some("cmp-add-audio") => {
-            if let Some(files) = pick(mpv, "Аудио", AUDIO_EXTS, "Добавить аудиодорожку") {
+            if let Some(files) = pick(mpv, tr(mpv, "Аудио", "Audio"), AUDIO_EXTS, tr(mpv, "Добавить аудиодорожку", "Add audio track")) {
                 for (i, f) in files.iter().enumerate() {
                     let flag = if i == 0 { "select" } else { "auto" };
                     report(mpv, mpv.command(&["audio-add", f, flag]));
@@ -113,7 +123,7 @@ fn handle_message(mpv: &Mpv, msg: &[String]) {
             }
         }
         Some("cmp-add-sub") => {
-            if let Some(files) = pick(mpv, "Субтитры", SUB_EXTS, "Добавить субтитры") {
+            if let Some(files) = pick(mpv, tr(mpv, "Субтитры", "Subtitles"), SUB_EXTS, tr(mpv, "Добавить субтитры", "Add subtitles")) {
                 for (i, f) in files.iter().enumerate() {
                     let flag = if i == 0 { "select" } else { "auto" };
                     report(mpv, mpv.command(&["sub-add", f, flag]));
@@ -129,7 +139,7 @@ fn handle_message(mpv: &Mpv, msg: &[String]) {
 fn register_default(mpv: &Mpv) {
     match register::register() {
         Ok(()) => {
-            show_osd(mpv, "Выберите CMP в открывшемся окне «Приложения по умолчанию»");
+            show_osd(mpv, tr(mpv, "Выберите CMP в открывшемся окне «Приложения по умолчанию»", "Choose CMP in the Default apps window"));
             register::open_default_apps();
         }
         Err(e) => show_osd(mpv, &e),
@@ -138,7 +148,7 @@ fn register_default(mpv: &Mpv) {
 
 #[cfg(not(windows))]
 fn register_default(mpv: &Mpv) {
-    show_osd(mpv, "Работает только в Windows");
+    show_osd(mpv, tr(mpv, "Работает только в Windows", "Windows only"));
 }
 
 /// Загружает файлы. Видео ставятся перед аудио: если вместе с серией выбрана
@@ -155,13 +165,21 @@ fn all_media_exts() -> Vec<&'static str> {
     VIDEO_EXTS.iter().chain(AUDIO_EXTS).copied().collect()
 }
 
-#[cfg_attr(not(windows), allow(unused_variables))]
+/// Текст на языке интерфейса (язык выбирается в меню и хранится в cmp_ui.lua).
+fn tr(mpv: &Mpv, ru: &'static str, en: &'static str) -> &'static str {
+    if mpv.get_property("user-data/cmp/lang").as_deref() == Some("en") {
+        en
+    } else {
+        ru
+    }
+}
+
 fn pick(mpv: &Mpv, filter_name: &str, exts: &[&str], title: &str) -> Option<Vec<String>> {
     #[allow(unused_mut)]
     let mut dialog = rfd::FileDialog::new()
         .set_title(title)
         .add_filter(filter_name, exts)
-        .add_filter("Все файлы", &["*"]);
+        .add_filter(tr(mpv, "Все файлы", "All files"), &["*"]);
     // Диалог принадлежит окну плеера: не потеряется за ним и в полноэкранном режиме.
     #[cfg(windows)]
     if let Some(parent) = mpv.get_property("window-id").and_then(|id| id.parse::<i64>().ok()) {

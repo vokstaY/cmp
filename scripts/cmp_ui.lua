@@ -220,6 +220,118 @@ local ICONS = {
     end,
 }
 
+
+---------------------------------------------------------------------------
+-- Настройки (сохраняются в cmp-settings.json рядом с mpv.conf)
+---------------------------------------------------------------------------
+
+local settings = { lang = "ru", click_pause = true, remaining = false }
+local settings_path = mp.command_native({ "expand-path", "~~/cmp-settings.json" })
+
+local function load_settings()
+    local f = io.open(settings_path, "r")
+    if not f then return end
+    local data = utils.parse_json(f:read("*a") or "")
+    f:close()
+    if type(data) ~= "table" then return end
+    for k, v in pairs(data) do
+        if settings[k] ~= nil and type(v) == type(settings[k]) then settings[k] = v end
+    end
+end
+
+local function save_settings()
+    local json = utils.format_json(settings) -- вторым значением возвращает ошибку, не передаём её в write
+    local f = json and io.open(settings_path, "w")
+    if not f then return end
+    f:write(json)
+    f:close()
+end
+
+load_settings()
+if settings.lang ~= "ru" and settings.lang ~= "en" then settings.lang = "ru" end
+
+---------------------------------------------------------------------------
+-- Тексты интерфейса
+---------------------------------------------------------------------------
+
+local T = {
+    ru = {
+        drop = "Перетащите видео в окно",
+        drop2 = "или нажмите Ctrl+O, чтобы открыть файл",
+        open = "Открыть файлы…", add = "Добавить в плейлист…",
+        audio = "Аудиодорожка", subs = "Субтитры", device = "Аудиоустройство",
+        aspect = "Соотношение сторон", speed = "Скорость", fullscreen = "Полный экран",
+        settings = "Настройки", language = "Язык", click_pause = "Пауза по клику мышью",
+        make_default = "Сделать CMP плеером по умолчанию…",
+        add_audio = "Добавить аудиодорожку из файла…", add_sub = "Добавить субтитры из файла…",
+        subs_off = "Выключить", no_tracks = "Нет дорожек", no_devices = "Нет устройств",
+        system_default = "Системное по умолчанию", auto = "Авто",
+        faster = "Быстрее", slower = "Медленнее",
+        track = "Дорожка", channels = "кан.", file = "файл",
+        speed_osd = "Скорость: ", dub_attached = "Озвучка подключена к видео",
+        remaining_on = "Справа: оставшееся время", remaining_off = "Справа: длительность",
+        unknown_lang = "неизвестный",
+    },
+    en = {
+        drop = "Drop a video here",
+        drop2 = "or press Ctrl+O to open a file",
+        open = "Open files…", add = "Add to playlist…",
+        audio = "Audio track", subs = "Subtitles", device = "Audio device",
+        aspect = "Aspect ratio", speed = "Speed", fullscreen = "Fullscreen",
+        settings = "Settings", language = "Language", click_pause = "Pause on mouse click",
+        make_default = "Make CMP the default player…",
+        add_audio = "Add audio track from file…", add_sub = "Add subtitles from file…",
+        subs_off = "Off", no_tracks = "No tracks", no_devices = "No devices",
+        system_default = "System default", auto = "Auto",
+        faster = "Faster", slower = "Slower",
+        track = "Track", channels = "ch", file = "file",
+        speed_osd = "Speed: ", dub_attached = "Audio track attached to the video",
+        remaining_on = "Right: time remaining", remaining_off = "Right: duration",
+        unknown_lang = "unknown",
+    },
+}
+
+local function L(key) return T[settings.lang][key] or T.ru[key] or key end
+
+-- Языки дорожек: код ISO 639 → { по-русски, по-английски }
+local LANG_NAMES = {
+    rus = { "Русский", "Russian" }, eng = { "Английский", "English" }, jpn = { "Японский", "Japanese" },
+    ukr = { "Украинский", "Ukrainian" }, bel = { "Белорусский", "Belarusian" },
+    deu = { "Немецкий", "German" }, fra = { "Французский", "French" }, spa = { "Испанский", "Spanish" },
+    ita = { "Итальянский", "Italian" }, por = { "Португальский", "Portuguese" },
+    zho = { "Китайский", "Chinese" }, kor = { "Корейский", "Korean" }, pol = { "Польский", "Polish" },
+    ces = { "Чешский", "Czech" }, tur = { "Турецкий", "Turkish" }, ara = { "Арабский", "Arabic" },
+    hin = { "Хинди", "Hindi" }, tha = { "Тайский", "Thai" }, vie = { "Вьетнамский", "Vietnamese" },
+    ind = { "Индонезийский", "Indonesian" }, nld = { "Нидерландский", "Dutch" },
+    swe = { "Шведский", "Swedish" }, nor = { "Норвежский", "Norwegian" }, fin = { "Финский", "Finnish" },
+    dan = { "Датский", "Danish" }, hun = { "Венгерский", "Hungarian" }, ron = { "Румынский", "Romanian" },
+    ell = { "Греческий", "Greek" }, heb = { "Иврит", "Hebrew" }, kaz = { "Казахский", "Kazakh" },
+    und = { "Неизвестный", "Unknown" },
+}
+local LANG_ALIAS = {
+    ru = "rus", en = "eng", ja = "jpn", jp = "jpn", uk = "ukr", ua = "ukr", be = "bel", de = "deu",
+    ger = "deu", fr = "fra", fre = "fra", es = "spa", it = "ita", pt = "por", zh = "zho", chi = "zho",
+    ko = "kor", pl = "pol", cs = "ces", cze = "ces", tr = "tur", ar = "ara", hi = "hin", th = "tha",
+    vi = "vie", id = "ind", nl = "nld", dut = "nld", sv = "swe", no = "nor", nb = "nor", nob = "nor",
+    fi = "fin", da = "dan", hu = "hun", ro = "ron", rum = "ron", el = "ell", gre = "ell", he = "heb",
+    kk = "kaz",
+}
+
+local function lang_name(code)
+    if not code or code == "" then return nil end
+    local c = code:lower():match("^(%a+)") or code:lower()
+    c = LANG_ALIAS[c] or c
+    local names = LANG_NAMES[c]
+    if names then return names[settings.lang == "en" and 2 or 1] end
+    return code
+end
+
+local function publish_lang()
+    -- Rust-часть берёт отсюда язык для диалогов и сообщений.
+    mp.set_property("user-data/cmp/lang", settings.lang)
+end
+publish_lang()
+
 ---------------------------------------------------------------------------
 -- Панель
 ---------------------------------------------------------------------------
@@ -230,8 +342,10 @@ local function prop(name, def)
     return v
 end
 
+local BAR_H = 44 -- высота панели в «точках» (умножается на масштаб экрана)
+
 local function bar_height()
-    return math.floor(64 * st.scale)
+    return math.floor(BAR_H * st.scale + 0.5)
 end
 
 local function in_rect(e, x, y)
@@ -256,128 +370,169 @@ local function add_el(id, x, y, w, h, extra)
     return e
 end
 
+local function el(id)
+    for _, e in ipairs(st.elements) do if e.id == id then return e end end
+end
+
 -- hit — необязательная увеличенная зона клика {x, y, w, h}, iscale — масштаб значка.
-local function button(id, icon, cx, cy, size, hit, iscale, ...)
+local function button(id, icon, cx, cy, size, hit_rect, iscale, ...)
     local s = st.scale
-    local e = hit and add_el(id, hit[1], hit[2], hit[3], hit[4])
+    local e = hit_rect and add_el(id, hit_rect[1], hit_rect[2], hit_rect[3], hit_rect[4])
         or add_el(id, cx - size / 2, cy - size / 2, size, size)
     local hovered = st.hover and in_rect(e, st.mx, st.my) and not st.dragging
     if hovered then shape(C.hover, rrect_path(cx - size / 2, cy - size / 2, size, size, 6 * s)) end
-    ICONS[icon](cx, cy, s * 0.95 * (iscale or 1), hovered and C.accent or C.text, ...)
+    ICONS[icon](cx, cy, s * 0.8 * (iscale or 1), hovered and C.accent or C.text, ...)
+end
+
+-- Примерная ширина строки из цифр и двоеточий в шрифте Segoe UI.
+local function text_w(str, size)
+    return #str * size * 0.56
 end
 
 local function draw_idle()
     local s = st.scale
-    text(st.w / 2, (st.h - bar_height()) / 2 - 14 * s, 5, 22 * s, "D0D0D0",
-        "Перетащите видео в окно")
-    text(st.w / 2, (st.h - bar_height()) / 2 + 16 * s, 5, 15 * s, "8A8A8A",
-        "или нажмите Ctrl+O, чтобы открыть файл")
+    local cy = (st.h - bar_height()) / 2
+    text(st.w / 2, cy - 14 * s, 5, 22 * s, "D0D0D0", L("drop"))
+    text(st.w / 2, cy + 16 * s, 5, 15 * s, "8A8A8A", L("drop2"))
 end
 
+-- Панель в одну строку:
+-- [◀◀][▶][▶▶] 01:23 ━━━━━━━●──────── 23:45  [1.5x] 🔊 ━━━●─  [⛶]
+-- В узком окне сначала прячутся скорость, ползунок громкости и время, а сама панель
+-- не сжимается и не растягивается.
 local function draw_bar()
     local s, w, h = st.scale, st.w, st.h
     local H = bar_height()
     local y0 = h - H
+    local cy = y0 + H / 2 + 0.5 * s
     st.bar_top = y0
 
     add_el("bar", 0, y0, w, H)
     shape(C.bar, rect_path(0, y0, w, H))
-    shape(C.line, rect_path(0, y0, w, math.max(1, s)))
+    shape(C.line, rect_path(0, y0, w, math.max(1, math.floor(s))))
 
     local idle = prop("idle-active", false)
     local duration = prop("duration", 0) or 0
     local pos = prop("time-pos", 0) or 0
     local long = duration >= 3600
-
-    -- Полоса перемотки
-    local sy = y0 + 15 * s
-    local tw = 74 * s
-    local x0, x1 = 12 * s + tw, w - 12 * s - tw
-    text(12 * s, sy, 4, 15 * s, C.time, idle and "--:--" or fmt_time(pos, long))
-    text(w - 12 * s, sy, 6, 15 * s, C.time, idle and "--:--" or fmt_time(duration, long))
-
-    local seek = add_el("seek", x0 - 6 * s, sy - 9 * s, (x1 - x0) + 12 * s, 18 * s, { x0 = x0, x1 = x1 })
-    local seek_hover = st.hover and in_rect(seek, st.mx, st.my) or st.dragging == "seek"
-    local th = (seek_hover and 7 or 5) * s
-    shape(C.track, rrect_path(x0, sy - th / 2, x1 - x0, th, th / 2))
-    if duration > 0 then
-        local cache = prop("demuxer-cache-time", 0) or 0
-        if cache > pos then
-            local cw = (x1 - x0) * clamp(cache / duration, 0, 1)
-            shape(C.cache, rrect_path(x0, sy - th / 2, cw, th, th / 2))
-        end
-        local frac = clamp(pos / duration, 0, 1)
-        local fw = (x1 - x0) * frac
-        if fw > 0 then shape(C.accent, rrect_path(x0, sy - th / 2, fw, th, th / 2)) end
-        if seek_hover then
-            shape(C.line, circle_path(x0 + fw, sy, 7.5 * s))
-            shape(C.knob, circle_path(x0 + fw, sy, 6.5 * s))
-            -- Подсказка со временем над курсором
-            local hx = clamp(st.mx, x0, x1)
-            local t = (hx - x0) / (x1 - x0) * duration
-            local label = fmt_time(t, long)
-            local lw = (#label * 7.2 + 14) * s
-            local lx = clamp(hx - lw / 2, 2 * s, w - lw - 2 * s)
-            shape(C.tipbg, rrect_path(lx, sy - 36 * s, lw, 22 * s, 5 * s), "20")
-            text(lx + lw / 2, sy - 25 * s, 5, 13 * s, C.tiptext, label)
-        end
-    end
-
-    -- Кнопки
-    local cy = y0 + 43 * s
-    local bs = 34 * s
-    local x = 10 * s + bs / 2
     local many = prop("playlist-count", 0) > 1
+    local speed = prop("speed", 1)
+    local bs = 32 * s
+
+    -- Левая группа: пред. / пауза / след.
+    local x = 6 * s
     if many then
-        button("prev", "prev", x, cy, bs); x = x + bs + 4 * s
+        button("prev", "prev", x + bs / 2, cy, bs); x = x + bs + 2 * s
     end
     local paused = prop("pause", false) or idle or prop("eof-reached", false)
-    button("play", paused and "play" or "pause", x, cy, bs); x = x + bs + 4 * s
+    button("play", paused and "play" or "pause", x + bs / 2, cy, bs, nil, 1.05); x = x + bs + 2 * s
     if many then
-        button("next", "next", x, cy, bs); x = x + bs + 4 * s
-        local ppos, pcount = prop("playlist-pos", 0) + 1, prop("playlist-count", 0)
-        text(x + 4 * s, cy, 4, 13 * s, C.subtle, ppos .. " / " .. pcount)
-        x = x + 56 * s
+        button("next", "next", x + bs / 2, cy, bs); x = x + bs + 2 * s
     end
+    x = x + 8 * s
 
-    local speed = prop("speed", 1)
-    if math.abs(speed - 1) > 1e-3 then
-        local sw = 48 * s
-        local e = add_el("speed", x, cy - 12 * s, sw, 24 * s)
-        local hov = st.hover and in_rect(e, st.mx, st.my)
-        shape(hov and C.hover or "DFDFDF", rrect_path(e.x, e.y, sw, 24 * s, 12 * s))
-        text(x + sw / 2, cy, 5, 13 * s, hov and C.accent or C.text, fmt_speed(speed))
-    end
-
-    -- Справа: громкость и полный экран
-    -- Кнопка полного экрана крупнее остальных, а её зона клика доходит до правого
-    -- нижнего угла окна: можно просто увести курсор в угол и кликнуть.
-    local fbs = 44 * s
-    local fx = w - 8 * s - fbs / 2
+    -- Правая группа: полный экран (зона клика до угла окна), громкость, скорость.
+    local fbs = 38 * s
+    local fx = w - 4 * s - fbs / 2
     local fs = prop("fullscreen", false)
-    local ftop = y0 + 24 * s
     button("fs", fs and "windowed" or "fullscreen", fx, cy, fbs,
-        { fx - fbs / 2, ftop, w - (fx - fbs / 2), h - ftop }, 1.3)
+        { fx - fbs / 2, y0 + 2 * s, w - (fx - fbs / 2), H - 2 * s }, 1.15)
+    local right = fx - fbs / 2 - 6 * s
+
+    local tsize = 14 * s
+    local tlong = text_w(long and "0:00:00" or "00:00", tsize)
+    local tw_right = text_w(long and "-0:00:00" or "-00:00", tsize)
+    -- Сколько места нужно полосе перемотки, чтобы ей было удобно пользоваться.
+    local min_seek = 120 * s
+    local function room(extra) return right - x - extra end
+
+    local vw = 80 * s
+    local show_slider = room(vw + 12 * s + bs + tlong + tw_right + 24 * s) >= min_seek
+    local show_speed = math.abs(speed - 1) > 1e-3
+        and room((show_slider and vw + 12 * s or 0) + bs + tlong + tw_right + 24 * s + 52 * s) >= min_seek
+    local show_time = room((show_slider and vw + 12 * s or 0) + bs + tlong + tw_right + 24 * s) >= 60 * s
 
     local vol = prop("volume", 100)
     local vmax = prop("volume-max", 100)
     local muted = prop("mute", false)
-    local vw = 92 * s
-    local vx1 = fx - fbs / 2 - 14 * s
-    local vx0 = vx1 - vw
-    local ve = add_el("vol", vx0 - 6 * s, cy - 10 * s, vw + 12 * s, 20 * s, { x0 = vx0, x1 = vx1, max = vmax })
-    local vh = 4 * s
-    local frac = muted and 0 or clamp(vol / vmax, 0, 1)
-    shape(C.track, rrect_path(vx0, cy - vh / 2, vw, vh, vh / 2))
-    if frac > 0 then shape(C.accent, rrect_path(vx0, cy - vh / 2, vw * frac, vh, vh / 2)) end
-    local vhover = st.hover and in_rect(ve, st.mx, st.my) or st.dragging == "vol"
-    local kr = (vhover and 6.5 or 5) * s
-    shape(C.line, circle_path(vx0 + vw * frac, cy, kr + 1 * s))
-    shape(C.knob, circle_path(vx0 + vw * frac, cy, kr))
-    if vhover then
-        text(vx0 + vw / 2, cy - 15 * s, 5, 11 * s, C.subtle, math.floor(vol + 0.5) .. "%")
+    if show_slider then
+        local vx1 = right - 4 * s
+        local vx0 = vx1 - vw
+        local ve = add_el("vol", vx0 - 6 * s, cy - 11 * s, vw + 12 * s, 22 * s, { x0 = vx0, x1 = vx1, max = vmax })
+        local vh = 4 * s
+        local frac = muted and 0 or clamp(vol / vmax, 0, 1)
+        shape(C.track, rrect_path(vx0, cy - vh / 2, vw, vh, vh / 2))
+        if frac > 0 then shape(C.accent, rrect_path(vx0, cy - vh / 2, vw * frac, vh, vh / 2)) end
+        local vhover = st.hover and in_rect(ve, st.mx, st.my) or st.dragging == "vol"
+        local kr = (vhover and 6 or 4.5) * s
+        shape(C.line, circle_path(vx0 + vw * frac, cy, kr + 1 * s))
+        shape(C.knob, circle_path(vx0 + vw * frac, cy, kr))
+        if vhover then
+            local label = math.floor(vol + 0.5) .. "%"
+            local lw = text_w(label, 12 * s) + 12 * s
+            local lx = clamp(vx0 + vw * frac - lw / 2, 2 * s, w - lw - 2 * s)
+            shape(C.tipbg, rrect_path(lx, y0 - 26 * s, lw, 20 * s, 5 * s), "20")
+            text(lx + lw / 2, y0 - 16 * s, 5, 12 * s, C.tiptext, label)
+        end
+        right = vx0 - 6 * s
     end
-    button("mute", "volume", vx0 - 10 * s - bs / 2, cy, bs, nil, nil, vol, muted)
+    button("mute", "volume", right - bs / 2, cy, bs, nil, nil, vol, muted)
+    right = right - bs - 8 * s
+
+    if show_speed then
+        local sw = 46 * s
+        local e = add_el("speed", right - sw, cy - 11 * s, sw, 22 * s)
+        local hov = st.hover and in_rect(e, st.mx, st.my)
+        shape(hov and C.hover or "DEDEDE", rrect_path(e.x, e.y, sw, 22 * s, 11 * s))
+        text(e.x + sw / 2, cy, 5, 12.5 * s, hov and C.accent or C.text, fmt_speed(speed))
+        right = right - sw - 10 * s
+    end
+
+    -- Время и полоса перемотки занимают всё, что осталось посередине.
+    local x0, x1 = x, right
+    if show_time then
+        local left_label = idle and "--:--" or fmt_time(pos, long)
+        local right_label
+        if idle then
+            right_label = "--:--"
+        elseif settings.remaining then
+            right_label = "-" .. fmt_time(math.max(0, duration - pos), long)
+        else
+            right_label = fmt_time(duration, long)
+        end
+        text(x, cy, 4, tsize, C.time, left_label)
+        x0 = x + tlong + 12 * s
+        local trx = right
+        local tre = add_el("tright", trx - tw_right - 4 * s, y0, tw_right + 8 * s, H)
+        local thov = st.hover and in_rect(tre, st.mx, st.my)
+        text(trx, cy, 6, tsize, thov and C.accent or C.time, right_label)
+        x1 = trx - tw_right - 12 * s
+    end
+    if x1 - x0 < 20 * s then return end
+
+    local seek = add_el("seek", x0 - 6 * s, y0 + 2 * s, (x1 - x0) + 12 * s, H - 4 * s, { x0 = x0, x1 = x1 })
+    local seek_hover = st.hover and in_rect(seek, st.mx, st.my) or st.dragging == "seek"
+    local th = (seek_hover and 6 or 4) * s
+    shape(C.track, rrect_path(x0, cy - th / 2, x1 - x0, th, th / 2))
+    if duration > 0 then
+        local cache = prop("demuxer-cache-time", 0) or 0
+        if cache > pos then
+            local cw = (x1 - x0) * clamp(cache / duration, 0, 1)
+            shape(C.cache, rrect_path(x0, cy - th / 2, cw, th, th / 2))
+        end
+        local fw = (x1 - x0) * clamp(pos / duration, 0, 1)
+        if fw > 0 then shape(C.accent, rrect_path(x0, cy - th / 2, fw, th, th / 2)) end
+        if seek_hover then
+            shape(C.line, circle_path(x0 + fw, cy, 7 * s))
+            shape(C.knob, circle_path(x0 + fw, cy, 6 * s))
+            local hx = clamp(st.mx, x0, x1)
+            local label = fmt_time((hx - x0) / (x1 - x0) * duration, long)
+            local lw = text_w(label, 12.5 * s) + 14 * s
+            local lx = clamp(hx - lw / 2, 2 * s, w - lw - 2 * s)
+            shape(C.tipbg, rrect_path(lx, y0 - 28 * s, lw, 22 * s, 5 * s), "20")
+            text(lx + lw / 2, y0 - 17 * s, 5, 12.5 * s, C.tiptext, label)
+        end
+    end
 end
 
 local function should_show()
@@ -415,8 +570,6 @@ local function render()
     if not dim or dim.w == 0 or dim.h == 0 then return end
     st.w, st.h = dim.w, dim.h
     st.scale = clamp(prop("display-hidpi-scale", 1) or 1, 1, 3)
-    -- В очень маленьком окне уменьшаем панель, чтобы она влезла.
-    if st.w < 560 * st.scale then st.scale = math.max(0.6, st.w / 560) end
 
     update_margin()
     out = {}
@@ -429,7 +582,9 @@ local function render()
         st.bar_top = 1e9
     end
     update_dragging()
-    overlay.res_x, overlay.res_y = st.w, st.h
+    -- res_x = 0: mpv сам считает ширину из высоты и пропорций окна. Пока окно
+    -- меняет размер, панель в худшем случае чуть масштабируется, но не растягивается.
+    overlay.res_x, overlay.res_y = 0, st.h
     overlay.data = table.concat(out, "\n")
     overlay:update()
     st.dirty = false
@@ -443,26 +598,26 @@ mp.add_periodic_timer(0.05, function()
 end)
 
 for _, p in ipairs({ "time-pos", "duration", "pause", "idle-active", "eof-reached", "volume", "mute",
-    "fullscreen", "playlist-count", "playlist-pos", "speed", "osd-dimensions", "display-hidpi-scale",
+    "fullscreen", "playlist-count", "playlist-pos", "speed", "display-hidpi-scale",
     "demuxer-cache-time", "volume-max" }) do
     mp.observe_property(p, "native", mark)
 end
+-- При изменении размера окна перерисовываем сразу, без ожидания таймера.
+mp.observe_property("osd-dimensions", "native", function() render() end)
 
 ---------------------------------------------------------------------------
 -- Мышь
 ---------------------------------------------------------------------------
 
 local function seek_to(x, exact)
-    local e
-    for _, el in ipairs(st.elements) do if el.id == "seek" then e = el end end
+    local e = el("seek")
     if not e or (prop("duration", 0) or 0) <= 0 then return end
     local pct = clamp((x - e.x0) / (e.x1 - e.x0), 0, 1) * 100
     mp.commandv("seek", tostring(pct), exact and "absolute-percent+exact" or "absolute-percent+keyframes")
 end
 
 local function vol_to(x)
-    local e
-    for _, el in ipairs(st.elements) do if el.id == "vol" then e = el end end
+    local e = el("vol")
     if not e then return end
     local v = clamp((x - e.x0) / (e.x1 - e.x0), 0, 1) * e.max
     mp.set_property_number("volume", math.floor(v + 0.5))
@@ -480,6 +635,13 @@ local function toggle_play()
     end
 end
 
+local function toggle_remaining()
+    settings.remaining = not settings.remaining
+    save_settings()
+    mp.osd_message(settings.remaining and L("remaining_on") or L("remaining_off"), 1.5)
+    mark()
+end
+
 local ACTIONS = {
     play = toggle_play,
     prev = function() mp.command("playlist-prev") end,
@@ -489,10 +651,10 @@ local ACTIONS = {
     speed = function() mp.set_property_number("speed", 1) end,
 }
 
-mp.observe_property("mouse-pos", "native", function(_, mp_)
-    if not mp_ then return end
-    local moved = mp_.x ~= st.mx or mp_.y ~= st.my
-    st.mx, st.my, st.hover = mp_.x, mp_.y, mp_.hover
+mp.observe_property("mouse-pos", "native", function(_, m)
+    if not m then return end
+    local moved = m.x ~= st.mx or m.y ~= st.my
+    st.mx, st.my, st.hover = m.x, m.y, m.hover
     if moved then st.last_move = now() end
     if st.dragging == "seek" then seek_to(st.mx, false) end
     if st.dragging == "vol" then vol_to(st.mx) end
@@ -534,7 +696,7 @@ mp.add_forced_key_binding("MBTN_LEFT", "cmp-click", function(t)
                 -- второй клик двойного щелчка уже обработан как «полный экран»
             elseif prop("idle-active", false) then
                 mp.commandv("script-message", "cmp-open")
-            else
+            elseif settings.click_pause then
                 -- Пауза по клику — с небольшой задержкой, чтобы двойной клик
                 -- (полный экран) не ставил видео на паузу.
                 if st.click_timer then st.click_timer:kill() end
@@ -563,7 +725,7 @@ end)
 
 local function set_speed(v)
     mp.set_property_number("speed", v)
-    mp.osd_message("Скорость: " .. fmt_speed(v))
+    mp.osd_message(L("speed_osd") .. fmt_speed(v))
 end
 
 mp.add_key_binding("]", "speed-up", function()
@@ -583,6 +745,7 @@ mp.add_key_binding("[", "speed-down", function()
 end, { repeatable = true })
 
 mp.add_key_binding("BS", "speed-reset", function() set_speed(1) end)
+mp.register_script_message("set-speed", function(v) set_speed(tonumber(v) or 1) end)
 
 ---------------------------------------------------------------------------
 -- Меню по правому клику
@@ -595,13 +758,14 @@ end
 local function track_title(t)
     local parts = {}
     local file = t["external-filename"] and (t["external-filename"]:gsub("\\", "/"):match("([^/]+)$") or "")
+    local lname = lang_name(t.lang)
+    if lname then parts[#parts + 1] = lname end
     if t.title and t.title ~= "" and t.title ~= file then parts[#parts + 1] = t.title end
-    if t.lang and t.lang ~= "" then parts[#parts + 1] = t.lang end
     if t.codec then parts[#parts + 1] = t.codec end
-    if t["demux-channel-count"] then parts[#parts + 1] = t["demux-channel-count"] .. " кан." end
-    if file then parts[#parts + 1] = "файл: " .. file end
+    if t["demux-channel-count"] then parts[#parts + 1] = t["demux-channel-count"] .. " " .. L("channels") end
+    if file then parts[#parts + 1] = L("file") .. ": " .. file end
     local s = table.concat(parts, " · ")
-    return t.id .. ". " .. (s ~= "" and s or "Дорожка")
+    return t.id .. ". " .. (s ~= "" and s or L("track"))
 end
 
 local function checked(c) return c and { "checked" } or {} end
@@ -609,21 +773,21 @@ local function checked(c) return c and { "checked" } or {} end
 local function tracks_menu(kind, off_title, add_title, add_msg)
     local items = {}
     local any = false
+    local prop_name = kind == "sub" and "sid" or "aid"
     if off_title then
-        local cur = prop(kind == "sub" and "sid" or "aid", "no")
-        items[#items + 1] = { title = off_title, cmd = "set " .. (kind == "sub" and "sid" or "aid") .. " no",
+        local cur = prop(prop_name, "no")
+        items[#items + 1] = { title = off_title, cmd = "set " .. prop_name .. " no",
             state = checked(cur == false or cur == "no") }
     end
     for _, t in ipairs(prop("track-list", {})) do
         if t.type == kind then
             any = true
-            local prop_name = kind == "sub" and "sid" or "aid"
             items[#items + 1] = { title = track_title(t), cmd = "set " .. prop_name .. " " .. t.id,
                 state = checked(t.selected) }
         end
     end
     if not any then
-        items[#items + 1] = { title = "Нет дорожек", state = { "disabled" } }
+        items[#items + 1] = { title = L("no_tracks"), state = { "disabled" } }
     end
     items[#items + 1] = { type = "separator" }
     items[#items + 1] = { title = add_title, cmd = "script-message " .. add_msg }
@@ -635,15 +799,15 @@ local function devices_menu()
     local cur = prop("audio-device", "auto")
     for _, d in ipairs(prop("audio-device-list", {})) do
         local title = d.description or d.name
-        if d.name == "auto" then title = "Системное по умолчанию" end
+        if d.name == "auto" then title = L("system_default") end
         items[#items + 1] = { title = title, cmd = "set audio-device " .. q(d.name), state = checked(d.name == cur) }
     end
-    if #items == 0 then items[1] = { title = "Нет устройств", state = { "disabled" } } end
+    if #items == 0 then items[1] = { title = L("no_devices"), state = { "disabled" } } end
     return items
 end
 
 local ASPECTS = {
-    { "Авто", "-1" }, { "16:9", "16:9" }, { "4:3", "4:3" }, { "21:9", "2.333" }, { "16:10", "16:10" },
+    { nil, "-1" }, { "16:9", "16:9" }, { "4:3", "4:3" }, { "21:9", "2.333" }, { "16:10", "16:10" },
     { "2.35:1", "2.35" }, { "1.85:1", "1.85" }, { "5:4", "5:4" }, { "1:1", "1:1" },
 }
 
@@ -659,7 +823,8 @@ local function aspect_menu()
     for _, a in ipairs(ASPECTS) do
         local v = aspect_value(a[2])
         local is_cur = (v < 0 and cur < 0) or (v > 0 and math.abs(v - cur) < 0.01)
-        items[#items + 1] = { title = a[1], cmd = "set video-aspect-override " .. a[2], state = checked(is_cur) }
+        items[#items + 1] = { title = a[1] or L("auto"), cmd = "set video-aspect-override " .. a[2],
+            state = checked(is_cur) }
     end
     return items
 end
@@ -672,12 +837,37 @@ local function speed_menu()
             state = checked(math.abs(cur - v) < 1e-3) }
     end
     items[#items + 1] = { type = "separator" }
-    items[#items + 1] = { title = "Быстрее", cmd = "script-binding cmp_ui/speed-up", shortcut = "]" }
-    items[#items + 1] = { title = "Медленнее", cmd = "script-binding cmp_ui/speed-down", shortcut = "[" }
+    items[#items + 1] = { title = L("faster"), cmd = "script-binding cmp_ui/speed-up", shortcut = "]" }
+    items[#items + 1] = { title = L("slower"), cmd = "script-binding cmp_ui/speed-down", shortcut = "[" }
     return items
 end
 
-mp.register_script_message("set-speed", function(v) set_speed(tonumber(v) or 1) end)
+mp.register_script_message("set-lang", function(lang)
+    if T[lang] then
+        settings.lang = lang
+        save_settings()
+        publish_lang()
+        mark()
+    end
+end)
+
+mp.register_script_message("toggle-click-pause", function()
+    settings.click_pause = not settings.click_pause
+    save_settings()
+end)
+
+local function settings_menu()
+    return {
+        { title = L("language"), type = "submenu", submenu = {
+            { title = "Русский", cmd = "script-message-to cmp_ui set-lang ru", state = checked(settings.lang == "ru") },
+            { title = "English", cmd = "script-message-to cmp_ui set-lang en", state = checked(settings.lang == "en") },
+        } },
+        { title = L("click_pause"), cmd = "script-message-to cmp_ui toggle-click-pause",
+            state = checked(settings.click_pause) },
+        { type = "separator" },
+        { title = L("make_default"), cmd = "script-message cmp-register" },
+    }
+end
 
 local function build_menu()
     local has_file = not prop("idle-active", false)
@@ -685,18 +875,18 @@ local function build_menu()
         return { title = title, type = "submenu", submenu = items, state = enabled == false and { "disabled" } or {} }
     end
     return {
-        { title = "Открыть файлы…", cmd = "script-message cmp-open", shortcut = "Ctrl+O" },
-        { title = "Добавить в плейлист…", cmd = "script-message cmp-add", shortcut = "Ctrl+Shift+O" },
+        { title = L("open"), cmd = "script-message cmp-open", shortcut = "Ctrl+O" },
+        { title = L("add"), cmd = "script-message cmp-add", shortcut = "Ctrl+Shift+O" },
         { type = "separator" },
-        sub("Аудиодорожка", tracks_menu("audio", nil, "Добавить аудиодорожку из файла…", "cmp-add-audio"), has_file),
-        sub("Субтитры", tracks_menu("sub", "Выключить", "Добавить субтитры из файла…", "cmp-add-sub"), has_file),
-        sub("Аудиоустройство", devices_menu()),
-        sub("Соотношение сторон", aspect_menu(), has_file),
-        sub("Скорость", speed_menu(), has_file),
+        sub(L("audio"), tracks_menu("audio", nil, L("add_audio"), "cmp-add-audio"), has_file),
+        sub(L("subs"), tracks_menu("sub", L("subs_off"), L("add_sub"), "cmp-add-sub"), has_file),
+        sub(L("device"), devices_menu()),
+        sub(L("aspect"), aspect_menu(), has_file),
+        sub(L("speed"), speed_menu(), has_file),
         { type = "separator" },
-        { title = "Полный экран", cmd = "cycle fullscreen", shortcut = "F", state = checked(prop("fullscreen", false)) },
+        { title = L("fullscreen"), cmd = "cycle fullscreen", shortcut = "F", state = checked(prop("fullscreen", false)) },
         { type = "separator" },
-        { title = "Сделать CMP плеером по умолчанию…", cmd = "script-message cmp-register" },
+        sub(L("settings"), settings_menu()),
     }
 end
 
@@ -714,7 +904,14 @@ mp.add_key_binding("MENU", "menu", open_menu)
 mp.add_forced_key_binding("MBTN_RIGHT", "cmp-rclick", function(t)
     -- В Windows нативное меню открывают по отпусканию кнопки, как в Проводнике.
     local on = mp.get_property("platform") == "windows" and "up" or "down"
-    if t.event == on then open_menu() end
+    if t.event ~= on then return end
+    sync_mouse()
+    local e = over_bar(st.my) and hit(st.mx, st.my)
+    if e and e.id == "tright" then
+        toggle_remaining() -- ПКМ по времени справа: длительность ↔ оставшееся время
+    else
+        open_menu()
+    end
 end, { complex = true })
 
 ---------------------------------------------------------------------------
@@ -821,7 +1018,7 @@ local function process_playlist()
     elseif touched_current and not prop("idle-active", false) then
         attach_now()
     end
-    mp.osd_message("Озвучка подключена к видео", 2)
+    mp.osd_message(L("dub_attached"), 2)
 end
 
 mp.observe_property("playlist", "none", function() process_playlist() end)
