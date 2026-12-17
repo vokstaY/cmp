@@ -58,6 +58,14 @@
 самим назначать себя по умолчанию. Регистрация привязана к текущему расположению `CMP.exe`:
 если переложите папку, повторите её. Убрать регистрацию: `CMP.exe --unregister`.
 
+## Microsoft Store
+
+Подготовка к публикации — в [docs/store/CHECKLIST.md](docs/store/CHECKLIST.md): MSIX-пакет
+(`packaging/msix/build-msix.ps1`), тексты страницы, политика конфиденциальности, лицензии.
+В Store-версии настройки лежат не рядом с exe, а в папке пакета
+(`%LOCALAPPDATA%\Packages\<имя пакета>\LocalCache\Roaming\CMP`), а ассоциации с файлами
+Windows берёт из манифеста пакета.
+
 ## Сборка на Windows
 
 1. Установить Rust: https://rustup.rs (согласиться на установку Visual Studio Build Tools).
