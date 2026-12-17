@@ -13,20 +13,42 @@ local utils = require "mp.utils"
 -- Оформление
 ---------------------------------------------------------------------------
 
-local C = {
-    bar     = "ECECEC", -- фон панели
-    line    = "CDCDCD", -- линия над панелью
-    text    = "2E2E2E",
-    time    = "000000", -- время слева и справа от полосы
-    subtle  = "6A6A6A",
-    track   = "C8C8C8", -- пустая часть полосы
-    cache   = "A9A9A9", -- уже загруженная часть
-    accent  = "2B79F0",
-    hover   = "DCDCDC", -- подсветка кнопки под курсором
-    knob    = "FFFFFF",
-    tipbg   = "2E2E2E",
-    tiptext = "FFFFFF",
+local PALETTES = {
+    light = {
+        bar     = "ECECEC", -- фон панели
+        line    = "CDCDCD", -- линия над панелью
+        text    = "2E2E2E",
+        time    = "000000", -- время слева и справа от полосы
+        subtle  = "6A6A6A",
+        track   = "C8C8C8", -- пустая часть полосы
+        cache   = "A9A9A9", -- уже загруженная часть
+        accent  = "2B79F0",
+        hover   = "DCDCDC", -- подсветка кнопки под курсором
+        pill    = "DEDEDE", -- фон значка скорости
+        knob    = "FFFFFF",
+        tipbg   = "2E2E2E",
+        tiptext = "FFFFFF",
+    },
+    dark = {
+        bar     = "1F1F1F",
+        line    = "333333",
+        text    = "DADADA",
+        time    = "F0F0F0",
+        subtle  = "9A9A9A",
+        track   = "474747",
+        cache   = "6B6B6B",
+        accent  = "4C95FF",
+        hover   = "333333",
+        pill    = "383838",
+        knob    = "F2F2F2",
+        tipbg   = "E8E8E8",
+        tiptext = "111111",
+    },
 }
+
+-- Текущие цвета. Таблица заполняется в apply_theme() и меняется на месте.
+local C = {}
+for k, v in pairs(PALETTES.light) do C[k] = v end
 
 local FONT = "Segoe UI"
 local HIDE_DELAY = 2.0     -- через сколько секунд прятать панель в полноэкранном режиме
@@ -225,7 +247,7 @@ local ICONS = {
 -- Настройки (сохраняются в cmp-settings.json рядом с mpv.conf)
 ---------------------------------------------------------------------------
 
-local settings = { lang = "ru", click_pause = true, remaining = false }
+local settings = { lang = "ru", click_pause = true, remaining = false, theme = "system" }
 local settings_path = mp.command_native({ "expand-path", "~~/cmp-settings.json" })
 
 local function load_settings()
@@ -249,6 +271,20 @@ end
 
 load_settings()
 if settings.lang ~= "ru" and settings.lang ~= "en" then settings.lang = "ru" end
+if not ({ system = 1, light = 1, dark = 1 })[settings.theme] then settings.theme = "system" end
+
+-- Тема Windows («Режим приложений: тёмный/светлый») приходит от CMP.exe
+-- через user-data/cmp/system-dark и обновляется на лету.
+local function apply_theme()
+    local dark = settings.theme == "dark"
+    if settings.theme == "system" then
+        dark = mp.get_property_native("user-data/cmp/system-dark") == "yes"
+    end
+    for k, v in pairs(PALETTES[dark and "dark" or "light"]) do C[k] = v end
+    st.dirty = true
+end
+apply_theme()
+mp.observe_property("user-data/cmp/system-dark", "native", apply_theme)
 
 ---------------------------------------------------------------------------
 -- Тексты интерфейса
@@ -261,7 +297,8 @@ local T = {
         open = "Открыть файлы…", add = "Добавить в плейлист…",
         audio = "Аудиодорожка", subs = "Субтитры", device = "Аудиоустройство",
         aspect = "Соотношение сторон", speed = "Скорость", fullscreen = "Полный экран",
-        settings = "Настройки", language = "Язык", click_pause = "Пауза по клику мышью",
+        settings = "Настройки", language = "Язык",
+        theme = "Тема", theme_system = "Как в системе", theme_light = "Светлая", theme_dark = "Тёмная", click_pause = "Пауза по клику мышью",
         make_default = "Сделать CMP плеером по умолчанию…",
         add_audio = "Добавить аудиодорожку из файла…", add_sub = "Добавить субтитры из файла…",
         subs_off = "Выключить", no_tracks = "Нет дорожек", no_devices = "Нет устройств",
@@ -278,7 +315,8 @@ local T = {
         open = "Open files…", add = "Add to playlist…",
         audio = "Audio track", subs = "Subtitles", device = "Audio device",
         aspect = "Aspect ratio", speed = "Speed", fullscreen = "Fullscreen",
-        settings = "Settings", language = "Language", click_pause = "Pause on mouse click",
+        settings = "Settings", language = "Language",
+        theme = "Theme", theme_system = "Use system setting", theme_light = "Light", theme_dark = "Dark", click_pause = "Pause on mouse click",
         make_default = "Make CMP the default player…",
         add_audio = "Add audio track from file…", add_sub = "Add subtitles from file…",
         subs_off = "Off", no_tracks = "No tracks", no_devices = "No devices",
@@ -483,7 +521,7 @@ local function draw_bar()
         local sw = 46 * s
         local e = add_el("speed", right - sw, cy - 11 * s, sw, 22 * s)
         local hov = st.hover and in_rect(e, st.mx, st.my)
-        shape(hov and C.hover or "DEDEDE", rrect_path(e.x, e.y, sw, 22 * s, 11 * s))
+        shape(hov and C.hover or C.pill, rrect_path(e.x, e.y, sw, 22 * s, 11 * s))
         text(e.x + sw / 2, cy, 5, 12.5 * s, hov and C.accent or C.text, fmt_speed(speed))
         right = right - sw - 10 * s
     end
@@ -851,6 +889,14 @@ mp.register_script_message("set-lang", function(lang)
     end
 end)
 
+mp.register_script_message("set-theme", function(theme)
+    if ({ system = 1, light = 1, dark = 1 })[theme] then
+        settings.theme = theme
+        save_settings()
+        apply_theme()
+    end
+end)
+
 mp.register_script_message("toggle-click-pause", function()
     settings.click_pause = not settings.click_pause
     save_settings()
@@ -861,6 +907,14 @@ local function settings_menu()
         { title = L("language"), type = "submenu", submenu = {
             { title = "Русский", cmd = "script-message-to cmp_ui set-lang ru", state = checked(settings.lang == "ru") },
             { title = "English", cmd = "script-message-to cmp_ui set-lang en", state = checked(settings.lang == "en") },
+        } },
+        { title = L("theme"), type = "submenu", submenu = {
+            { title = L("theme_system"), cmd = "script-message-to cmp_ui set-theme system",
+                state = checked(settings.theme == "system") },
+            { title = L("theme_light"), cmd = "script-message-to cmp_ui set-theme light",
+                state = checked(settings.theme == "light") },
+            { title = L("theme_dark"), cmd = "script-message-to cmp_ui set-theme dark",
+                state = checked(settings.theme == "dark") },
         } },
         { title = L("click_pause"), cmd = "script-message-to cmp_ui toggle-click-pause",
             state = checked(settings.click_pause) },

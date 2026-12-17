@@ -85,6 +85,7 @@ fn run() -> Result<(), String> {
     // libmpv ставит окну свою иконку (из libmpv-2.dll), поэтому, как только окно
     // появится, заменяем её на иконку CMP из ресурсов exe.
     let mut icon_hwnd: i64 = 0;
+    let mut system_dark: Option<bool> = None;
     loop {
         let wid = mpv.get_property("window-id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         if wid != 0 && wid != icon_hwnd {
@@ -92,6 +93,7 @@ fn run() -> Result<(), String> {
             window::set_icon(wid as isize);
             icon_hwnd = wid;
         }
+        publish_system_theme(&mpv, &mut system_dark);
         let timeout = if icon_hwnd == 0 { 0.1 } else { 1.0 };
         match mpv.wait_event(timeout) {
             Event::Shutdown => break,
@@ -100,6 +102,31 @@ fn run() -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Сообщает интерфейсу, тёмная ли сейчас тема Windows (проверяется раз в секунду,
+/// так что смена темы в «Параметрах» подхватывается без перезапуска).
+fn publish_system_theme(mpv: &Mpv, last: &mut Option<bool>) {
+    let dark = system_dark_mode();
+    if *last != Some(dark) {
+        *last = Some(dark);
+        let _ = mpv.command(&["set", "user-data/cmp/system-dark", if dark { "yes" } else { "no" }]);
+    }
+}
+
+#[cfg(windows)]
+fn system_dark_mode() -> bool {
+    use winreg::enums::HKEY_CURRENT_USER;
+    winreg::RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|k| k.get_value::<u32, _>("AppsUseLightTheme"))
+        .map(|light| light == 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(windows))]
+fn system_dark_mode() -> bool {
+    std::env::var("CMP_DARK").is_ok() // для проверки вне Windows
 }
 
 fn handle_message(mpv: &Mpv, msg: &[String]) {
@@ -167,7 +194,8 @@ fn all_media_exts() -> Vec<&'static str> {
 
 /// Текст на языке интерфейса (язык выбирается в меню и хранится в cmp_ui.lua).
 fn tr(mpv: &Mpv, ru: &'static str, en: &'static str) -> &'static str {
-    if mpv.get_property("user-data/cmp/lang").as_deref() == Some("en") {
+    // Строковые user-data libmpv отдаёт в кавычках ("en"), поэтому снимаем их.
+    if mpv.get_property("user-data/cmp/lang").as_deref().map(|v| v.trim_matches('"')) == Some("en") {
         en
     } else {
         ru
