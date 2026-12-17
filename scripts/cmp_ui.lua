@@ -571,7 +571,9 @@ local function draw_bar()
     local th = (seek_hover and 6 or 4) * s
     shape(C.track, rrect_path(x0, cy - th / 2, x1 - x0, th, th / 2))
     if duration > 0 then
-        local cache = prop("demuxer-cache-time", 0) or 0
+        -- Загруженная часть (как на YouTube) имеет смысл только для потоков из сети:
+        -- у файла на диске кэш всегда чуть впереди и только отвлекает.
+        local cache = prop("demuxer-via-network", false) and (prop("demuxer-cache-time", 0) or 0) or 0
         if cache > pos then
             local cw = (x1 - x0) * clamp(cache / duration, 0, 1)
             shape(C.cache, rrect_path(x0, cy - th / 2, cw, th, th / 2))
