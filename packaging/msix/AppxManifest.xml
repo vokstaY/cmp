@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Манифест MSIX-пакета CMP. Это шаблон: значения в {{...}} подставляет build-msix.ps1
+  (Identity/Publisher берутся из store-identity.json, версия — из Cargo.toml).
+  Список расширений должен совпадать с src/formats.rs (VIDEO_EXTS / AUDIO_EXTS);
+  build-msix.ps1 сверяет это и падает при расхождении.
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 desktop rescap">
+
+  <Identity Name="{{IDENTITY_NAME}}" Publisher="{{PUBLISHER}}" Version="{{VERSION}}" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>{{DISPLAY_NAME}}</DisplayName>
+    <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+    <Description>Lightweight video player for Windows based on libmpv</Description>
+  </Properties>
+
+  <Dependencies>
+    <!-- 1809 и новее. MaxVersionTested ≥ 22621.1555 нужен, чтобы ms-settings:defaultapps?registeredAUMID
+         открывал страницу CMP в Windows 11. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+    <Resource Language="ru-ru" />
+  </Resources>
+
+  <Applications>
+    <Application Id="CMP" Executable="CMP.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements
+        DisplayName="CMP"
+        Description="Casual Media Player"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile
+          ShortName="CMP"
+          Wide310x150Logo="Assets\Wide310x150Logo.png"
+          Square71x71Logo="Assets\Square71x71Logo.png"
+          Square310x310Logo="Assets\Square310x310Logo.png" />
+      </uap:VisualElements>
+
+      <Extensions>
+        <!-- Позволяет запускать «CMP.exe файл.mkv» из консоли и окна «Выполнить». -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="CMP.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="CMP.exe" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+
+        <!-- Ассоциации файлов. В пакете запись в реестр виртуализирована, поэтому
+             регистрация из src/register.rs тут не работает — Windows берёт их отсюда. -->
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="cmp.video">
+            <uap:DisplayName>Video (CMP)</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.mkv</uap:FileType>
+              <uap:FileType>.mp4</uap:FileType>
+              <uap:FileType>.m4v</uap:FileType>
+              <uap:FileType>.avi</uap:FileType>
+              <uap:FileType>.mov</uap:FileType>
+              <uap:FileType>.webm</uap:FileType>
+              <uap:FileType>.wmv</uap:FileType>
+              <uap:FileType>.flv</uap:FileType>
+              <uap:FileType>.ts</uap:FileType>
+              <uap:FileType>.m2ts</uap:FileType>
+              <uap:FileType>.mts</uap:FileType>
+              <uap:FileType>.mpg</uap:FileType>
+              <uap:FileType>.mpeg</uap:FileType>
+              <uap:FileType>.3gp</uap:FileType>
+              <uap:FileType>.ogv</uap:FileType>
+              <uap:FileType>.vob</uap:FileType>
+              <uap:FileType>.divx</uap:FileType>
+              <uap:FileType>.asf</uap:FileType>
+              <uap:FileType>.rmvb</uap:FileType>
+              <uap:FileType>.f4v</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="cmp.audio">
+            <uap:DisplayName>Audio (CMP)</uap:DisplayName>
+            <uap:Logo>Assets\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.mka</uap:FileType>
+              <uap:FileType>.mp3</uap:FileType>
+              <uap:FileType>.flac</uap:FileType>
+              <uap:FileType>.m4a</uap:FileType>
+              <uap:FileType>.aac</uap:FileType>
+              <uap:FileType>.ogg</uap:FileType>
+              <uap:FileType>.opus</uap:FileType>
+              <uap:FileType>.wav</uap:FileType>
+              <uap:FileType>.wma</uap:FileType>
+              <uap:FileType>.ac3</uap:FileType>
+              <uap:FileType>.eac3</uap:FileType>
+              <uap:FileType>.dts</uap:FileType>
+              <uap:FileType>.thd</uap:FileType>
+              <uap:FileType>.ape</uap:FileType>
+              <uap:FileType>.alac</uap:FileType>
+              <uap:FileType>.aiff</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Открытие ссылок (Ctrl+V) и сетевых потоков. -->
+    <Capability Name="internetClient" />
+    <!-- Обычное Win32-приложение (Desktop Bridge). Ограниченная возможность: в Partner Center
+         нужно одной фразой объяснить, зачем она (текст есть в docs/store/CHECKLIST.md). -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

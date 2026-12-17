@@ -27,6 +27,11 @@ extern "system" {
         show: i32,
     ) -> *mut c_void;
 }
+#[link(name = "kernel32")]
+extern "system" {
+    // Есть начиная с Windows 8. Для обычного exe возвращает APPMODEL_ERROR_NO_APPLICATION.
+    fn GetCurrentApplicationUserModelId(len: *mut u32, buf: *mut u16) -> i32;
+}
 const SW_SHOWNORMAL: i32 = 1;
 const SHCNE_ASSOCCHANGED: i32 = 0x0800_0000;
 
@@ -34,7 +39,25 @@ fn err(e: std::io::Error) -> String {
     format!("Ошибка реестра: {e}")
 }
 
+/// AUMID пакета, если CMP запущен как MSIX-пакет (версия из Microsoft Store), иначе None.
+///
+/// В пакете запись в HKCU виртуализирована и в систему не попадает, а ассоциации
+/// с файлами объявлены в AppxManifest.xml — Windows регистрирует их сама при установке.
+pub fn package_aumid() -> Option<String> {
+    let mut buf = [0u16; 512];
+    let mut len = buf.len() as u32;
+    let rc = unsafe { GetCurrentApplicationUserModelId(&mut len, buf.as_mut_ptr()) };
+    if rc != 0 || len == 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(len as usize);
+    Some(String::from_utf16_lossy(&buf[..end]))
+}
+
 pub fn register() -> Result<(), String> {
+    if package_aumid().is_some() {
+        return Ok(());
+    }
     let exe = std::env::current_exe().map_err(err)?;
     let exe = exe.to_string_lossy();
     let open_cmd = format!("\"{exe}\" \"%1\"");
@@ -84,6 +107,9 @@ pub fn register() -> Result<(), String> {
 }
 
 pub fn unregister() -> Result<(), String> {
+    if package_aumid().is_some() {
+        return Ok(());
+    }
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let _ = hkcu.delete_subkey_all(APP_KEY);
     let _ = hkcu.delete_subkey_all(r"Software\Classes\Applications\CMP.exe");
@@ -115,7 +141,11 @@ fn notify_shell() {
 pub fn open_default_apps() {
     // ms-settings: — это URI, его открывает ShellExecute. explorer.exe с таким аргументом
     // вместо настроек показывает папку.
-    let uri = wide("ms-settings:defaultapps?registeredAppUser=CMP");
+    // У пакета (Store) своя страница по AUMID, у обычного exe — по имени из RegisteredApplications.
+    let uri = match package_aumid() {
+        Some(aumid) => wide(&format!("ms-settings:defaultapps?registeredAUMID={aumid}")),
+        None => wide("ms-settings:defaultapps?registeredAppUser=CMP"),
+    };
     let verb = wide("open");
     let code = unsafe {
         ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), uri.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)

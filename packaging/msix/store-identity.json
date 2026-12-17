@@ -1,0 +1,7 @@
+{
+  "_comment": "Скопируйте значения из Partner Center → ваше приложение → Product management → Product identity. Пока там заглушки, пакет годится только для локальной проверки.",
+  "IdentityName": "CMP.LocalTest",
+  "Publisher": "CN=CMP Local Test",
+  "PublisherDisplayName": "CMP",
+  "DisplayName": "CMP"
+}

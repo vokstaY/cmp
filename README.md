@@ -58,6 +58,14 @@
 самим назначать себя по умолчанию. Регистрация привязана к текущему расположению `CMP.exe`:
 если переложите папку, повторите её. Убрать регистрацию: `CMP.exe --unregister`.
 
+## Microsoft Store
+
+Подготовка к публикации — в [docs/store/CHECKLIST.md](docs/store/CHECKLIST.md): MSIX-пакет
+(`packaging/msix/build-msix.ps1`), тексты страницы, политика конфиденциальности, лицензии.
+В Store-версии настройки лежат не рядом с exe, а в папке пакета
+(`%LOCALAPPDATA%\Packages\<имя пакета>\LocalCache\Roaming\CMP`), а ассоциации с файлами
+Windows берёт из манифеста пакета.
+
 ## Сборка на Windows
 
 1. Установить Rust: https://rustup.rs (согласиться на установку Visual Studio Build Tools).
@@ -82,3 +90,8 @@
 - `scripts/cmp_ui.lua` — интерфейс: панель, меню, скорость, подключение отдельной озвучки.
   Встроен в exe.
 - `assets/` — иконка, `mpv.conf` и `input.conf` по умолчанию.
+
+## Лицензия
+
+CMP распространяется под [GNU GPL v3 или новее](LICENSE): вместе с ним поставляется `libmpv-2.dll`,
+собранная с GPLv3-компонентами FFmpeg. Сторонние компоненты — в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
