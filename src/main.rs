@@ -94,8 +94,16 @@ fn run() -> Result<(), String> {
         let wid = mpv.get_property("window-id").and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
         if wid != 0 && wid != icon_hwnd {
             #[cfg(windows)]
-            window::set_icon(wid as isize);
+            {
+                window::set_icon(wid as isize);
+                window::install_hooks(wid as isize, mpv.waker());
+            }
             icon_hwnd = wid;
+        }
+        // Окно тянут за край: интерфейс прячет панель до конца изменения размера.
+        #[cfg(windows)]
+        if let Some(on) = window::take_sizing_change() {
+            let _ = mpv.command(&["set", "user-data/cmp/sizing", if on { "yes" } else { "no" }]);
         }
         publish_system_theme(&mpv, &mut system_dark);
         let timeout = if icon_hwnd == 0 { 0.1 } else { 1.0 };

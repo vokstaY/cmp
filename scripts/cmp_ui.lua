@@ -661,41 +661,65 @@ for _, p in ipairs({ "time-pos", "duration", "pause", "idle-active", "eof-reache
 end
 -- Пока окно тянут за край, mpv успевает показать кадры нового размера со
 -- старой панелью (особенно заметно при масштабе Windows 125-150%), и панель
--- дёргается. Поэтому во время изменения размера панель прячется и рисуется
--- заново, когда размер не менялся RESIZE_SETTLE секунд.
+-- дёргается. Поэтому на время изменения размера панель прячется. Начало и конец
+-- перетаскивания края сообщает CMP.exe (user-data/cmp/sizing, из оконной процедуры
+-- Windows); для остальных случаев (развернуть, Aero Snap, Linux) — пауза в
+-- RESIZE_SETTLE секунд после последнего изменения размера.
 local RESIZE_SETTLE = 0.15
 local last_dim_w, last_dim_h = 0, 0
 local settle_timer = nil
+local win_sizing = false
+
+local function hide_panel()
+    st.resizing = true
+    overlay.data = ""
+    overlay:update()
+end
+
+local function show_panel()
+    if win_sizing or settle_timer then return end
+    st.resizing = false
+    render()
+end
+
+local function settle(delay)
+    if settle_timer then settle_timer:kill() end
+    settle_timer = mp.add_timeout(delay, function()
+        settle_timer = nil
+        show_panel()
+    end)
+end
+
 mp.observe_property("osd-dimensions", "native", function(_, dim)
     local w, h = dim and dim.w or 0, dim and dim.h or 0
     local changed = last_dim_w > 0 and (w ~= last_dim_w or h ~= last_dim_h)
     last_dim_w, last_dim_h = w, h
     if not changed then
-        if not settle_timer then st.resizing = false; render() end
+        show_panel()
         return
     end
-    if not st.resizing then
-        st.resizing = true
-        overlay.data = ""
-        overlay:update()
+    hide_panel()
+    -- Отступ под панель пересчитывается сразу, даже пока она спрятана: иначе старое
+    -- соотношение на новой высоте сплющивает или растягивает видео.
+    if h > 0 then
+        st.w, st.h = w, h
+        update_margin()
     end
-    if settle_timer then settle_timer:kill() end
-    settle_timer = mp.add_timeout(RESIZE_SETTLE, function()
-        settle_timer = nil
-        st.resizing = false
-        render()
-    end)
+    if not win_sizing then settle(RESIZE_SETTLE) end
+end)
+
+mp.observe_property("user-data/cmp/sizing", "native", function(_, v)
+    local on = (v == "yes" or v == true)
+    if on == win_sizing then return end
+    win_sizing = on
+    if on then hide_panel() else settle(0.05) end
 end)
 
 -- При входе/выходе из полного экрана панель на мгновение рисовалась в старом
 -- масштабе (огромной). Поэтому прячем её до того, как окно получит новый размер.
 local function hide_until_resize()
-    st.resizing = true
-    overlay.data = ""
-    overlay:update()
-    mp.add_timeout(0.4, function()
-        if st.resizing and not settle_timer then st.resizing = false; render() end
-    end)
+    hide_panel()
+    settle(0.4)
 end
 
 local function toggle_fullscreen(value)
@@ -710,7 +734,7 @@ end
 local fs_seen = false
 mp.observe_property("fullscreen", "native", function()
     -- первый вызов приходит сразу при подписке, это не смена режима
-    if fs_seen and not st.resizing then hide_until_resize() end
+    if fs_seen and not settle_timer then hide_until_resize() end
     fs_seen = true
 end)
 

@@ -41,6 +41,7 @@ type FnWaitEvent = unsafe extern "C" fn(*mut RawHandle, f64) -> *mut RawEvent;
 type FnErrorString = unsafe extern "C" fn(c_int) -> *const c_char;
 type FnGetPropertyString = unsafe extern "C" fn(*mut RawHandle, *const c_char) -> *mut c_char;
 type FnFree = unsafe extern "C" fn(*mut c_void);
+pub type FnWakeup = unsafe extern "C" fn(*mut RawHandle);
 
 #[cfg_attr(not(windows), allow(dead_code))]
 struct Api {
@@ -53,6 +54,7 @@ struct Api {
     error_string: FnErrorString,
     get_property_string: FnGetPropertyString,
     free: FnFree,
+    wakeup: FnWakeup,
 }
 
 pub enum Event {
@@ -95,6 +97,7 @@ impl Mpv {
                 error_string: *sym(&lib, b"mpv_error_string\0")?,
                 get_property_string: *sym(&lib, b"mpv_get_property_string\0")?,
                 free: *sym(&lib, b"mpv_free\0")?,
+                wakeup: *sym(&lib, b"mpv_wakeup\0")?,
             };
             let handle = (api.create)();
             if handle.is_null() {
@@ -144,6 +147,13 @@ impl Mpv {
             (self.api.free)(p as *mut c_void);
             Some(v)
         }
+    }
+
+    /// Функция mpv_wakeup и хэндл для неё: прерывает wait_event из другого потока
+    /// (mpv_wakeup потокобезопасна и ничего не ждёт).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn waker(&self) -> (FnWakeup, usize) {
+        (self.api.wakeup, self.handle as usize)
     }
 
     /// Блокируется до следующего события (timeout < 0 — ждать бесконечно).
