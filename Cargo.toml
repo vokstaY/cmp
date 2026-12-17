@@ -3,7 +3,7 @@ name = "cmp"
 version = "0.6.3"
 edition = "2021"
 description = "Casual Media Player — лёгкий видеоплеер для Windows на базе libmpv"
-license = "MIT"
+license = "GPL-3.0-or-later"
 build = "build.rs"
 
 [[bin]]

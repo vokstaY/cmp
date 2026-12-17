@@ -90,3 +90,8 @@ Windows берёт из манифеста пакета.
 - `scripts/cmp_ui.lua` — интерфейс: панель, меню, скорость, подключение отдельной озвучки.
   Встроен в exe.
 - `assets/` — иконка, `mpv.conf` и `input.conf` по умолчанию.
+
+## Лицензия
+
+CMP распространяется под [GNU GPL v3 или новее](LICENSE): вместе с ним поставляется `libmpv-2.dll`,
+собранная с GPLv3-компонентами FFmpeg. Сторонние компоненты — в [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

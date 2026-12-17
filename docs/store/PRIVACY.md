@@ -1,6 +1,6 @@
 # CMP — Privacy Policy
 
-_Last updated: <!-- TODO: дата публикации --> 2026_
+_Last updated: December 17, 2026_
 
 **English** · [Русский](#cmp--политика-конфиденциальности)
 
@@ -20,13 +20,13 @@ sell or share personal information.
   saved to your Desktop.
 - **Children.** CMP does not knowingly collect any information from anyone, including children.
 
-Questions: <!-- TODO: e-mail или ссылка на Issues репозитория --> 
+Questions: https://github.com/vokstaY/cmp/issues
 
 ---
 
 # CMP — Политика конфиденциальности
 
-_Обновлено: <!-- TODO --> 2026_
+_Обновлено: 17 декабря 2026_
 
 CMP (Casual Media Player) — локальный видеоплеер. Он не собирает персональные данные, не хранит их
 на серверах, не продаёт и не передаёт третьим лицам.
@@ -43,4 +43,4 @@ CMP (Casual Media Player) — локальный видеоплеер. Он не
   на рабочий стол.
 - **Дети.** CMP ни у кого, включая детей, не собирает информацию.
 
-Вопросы: <!-- TODO: e-mail или ссылка на Issues репозитория -->
+Вопросы: https://github.com/vokstaY/cmp/issues

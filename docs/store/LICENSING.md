@@ -20,7 +20,23 @@ GPL-приложения в Store есть). Но стандартные усл�
 добавляют ограничения, которых GPL не допускает, поэтому в Partner Center нужно указать
 свои условия в поле **Additional license terms** (тогда стандартные к приложению не применяются).
 
-## Два пути (выбрать один)
+## Решение (2026-12-17): путь A — GPLv3
+
+Уже сделано: `LICENSE` (GPLv3), `license = "GPL-3.0-or-later"` в `Cargo.toml`, раздел в README.
+
+Осталось сделать владельцу:
+
+- [ ] Сделать репозиторий публичным: GitHub → Settings → General → Danger Zone → Change visibility → Public.
+      Перед этим убедиться, что в истории коммитов нет ничего личного (паролей, токенов, личных файлов).
+- [ ] При каждом выпуске в Store создавать GitHub Release с тем же номером версии и прикладывать к нему
+      `CMP-win64.zip` и ссылку на сборку libmpv (`mpv-dev-x86_64-ДАТА-git-…`), из которой взята DLL.
+- [ ] Partner Center → Store listing → Additional license terms:
+      `https://github.com/vokstaY/cmp/blob/main/LICENSE`
+- [ ] Privacy policy URL: `https://github.com/vokstaY/cmp/blob/main/docs/store/PRIVACY.md`
+
+Ниже — разбор обоих вариантов, для истории.
+
+## Два пути
 
 ### Путь A — открыть код под GPLv3 (рекомендую)
 
@@ -57,8 +73,8 @@ GPL-приложения в Store есть). Но стандартные усл�
 FFmpeg декодирует H.264/HEVC/AAC и т.п. Политика Store про это молчит, и VLC/MPC-подобные плееры
 в Store есть. Для бесплатного некоммерческого плеера риск практически нулевой, но знать о нём стоит.
 
-## Что уже сделано в этом PR
+## Что сделано в PR
 
 - `THIRD-PARTY-NOTICES.md` — список компонентов и их лицензий (кладётся в пакет).
 - `build-msix.ps1` кладёт в пакет `LICENSE` и `THIRD-PARTY-NOTICES.md`, если они есть.
-- Файл `LICENSE` **не добавлен**: выбор лицензии — решение владельца проекта.
+- `LICENSE` с текстом GPLv3 (после выбора пути A).

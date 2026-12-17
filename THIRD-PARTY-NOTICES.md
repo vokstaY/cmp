@@ -18,8 +18,9 @@ produced by the [mpv-winbuild-cmake](https://github.com/shinchiro/mpv-winbuild-c
   (`mpv-dev-x86_64-YYYYMMDD-git-…`). On request we provide the complete corresponding source code
   for the bundled `libmpv-2.dll` for at least three years from the date of distribution.
 
-<!-- TODO(владелец): после выбора пути в docs/store/LICENSING.md указать здесь контакт для запроса
-     исходников и точную версию/дату сборки libmpv, которую кладём в пакет. -->
+CMP itself is licensed under GPL-3.0-or-later; its source code is at https://github.com/vokstaY/cmp.
+Each GitHub release names the exact libmpv build it ships. To request the corresponding source code,
+open an issue at https://github.com/vokstaY/cmp/issues.
 
 ## Rust crates
 

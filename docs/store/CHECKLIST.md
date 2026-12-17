@@ -16,7 +16,7 @@
 
 ## 0. До Store (решения)
 
-- [ ] **Лицензия.** Выбрать путь A или B из `LICENSING.md`. Без этого публиковать нельзя.
+- [x] **Лицензия:** выбрана GPLv3 (путь A). Осталось сделать репозиторий публичным — см. `LICENSING.md`.
 - [ ] **Название.** «CMP» почти наверняка уже занято или будет отклонено как слишком общее.
       Резервировать «CMP — Casual Media Player» (запасной вариант: «Casual Media Player»).
       В Partner Center можно зарезервировать несколько имён.
@@ -87,14 +87,15 @@ powershell -ExecutionPolicy Bypass -File packaging\msix\build-msix.ps1 -Build -S
 
 - [ ] **Pricing and availability:** Free; рынки — все (или выбранные); видимость — Public
       (для первого раза можно «Private audience» и проверить установку из Store самому).
-- [ ] **Properties:** категория Photo & video. Privacy policy URL — ссылка на `docs/store/PRIVACY.md`
-      (см. `LICENSING.md`, где её хостить). Website / Support contact — ссылка на репозиторий или Issues.
+- [ ] **Properties:** категория Photo & video. Privacy policy URL —
+      `https://github.com/vokstaY/cmp/blob/main/docs/store/PRIVACY.md` (работает, когда репозиторий публичный).
+      Website — `https://github.com/vokstaY/cmp`, Support contact — `https://github.com/vokstaY/cmp/issues`.
       Галочки системных требований: клавиатура/мышь — рекомендуется.
 - [ ] **Age ratings:** анкета IARC (ответы в `LISTING.md`).
 - [ ] **Packages:** загрузить `.msix`. Устройства: только Desktop.
 - [ ] **Store listings:** English и Русский — тексты из `LISTING.md`, скриншоты (минимум 1, лучше 4),
       Store logos → 1:1 App tile icon `docs/store/store-icon-300.png`.
-      **Additional license terms:** при пути A — ссылка на `LICENSE` в репозитории.
+      **Additional license terms:** `https://github.com/vokstaY/cmp/blob/main/LICENSE`.
 - [ ] **Submission options → Restricted capabilities:** для `runFullTrust` ввести обоснование:
       > CMP is a classic Win32 desktop application (Rust + libmpv) packaged with MSIX. It needs full trust
       > to load its bundled playback engine (libmpv-2.dll) and to open media files the user selects.
