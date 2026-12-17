@@ -85,7 +85,7 @@ fn run() -> Result<(), String> {
     // Ставится после чтения mpv.conf, чтобы перекрыть значения из старых конфигов:
     // громкость до 200% и общая для всех файлов (не сохраняется в позиции просмотра).
     let _ = mpv.command(&["set", "volume-max", "200"]);
-    let _ = mpv.command(&["set", "watch-later-options", "start,aid,sid,speed,sub-delay,audio-delay"]);
+    let _ = mpv.command(&["set", "watch-later-options", "start,speed,sub-delay,audio-delay"]);
 
     load_files(&mpv, args, false);
 
